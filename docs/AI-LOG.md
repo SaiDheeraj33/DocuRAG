@@ -81,3 +81,8 @@ The evaluation marked two correct answers wrong: "March 31" where it expected "3
 
 **22. No retry on network errors.**
 A single dropped connection to the AI provider failed a whole question. Seen twice during debugging as `fetch failed` with no detail. Errors now name their cause, and network failures and provider 5xx responses are retried with backoff before failing over.
+
+## Deployment
+
+**23. Assumed the database host would leave the schema as written.**
+Sign-up worked locally and failed on the live site with "Failed to create user". Running the same insert as the app's database login against Supabase gave the real error: row-level security had been switched on for the login tables, which have no per-user policy, so every row was refused. Supabase does this on purpose, with an event trigger (`ensure_rls`) that enables RLS on every new table. The tests had passed only because the local database has no such trigger. The fix states each table's setting explicitly (migration 003), and the test setup now installs the same kind of trigger, so the suite fails with the production error if the migration is removed. Checked both ways.

@@ -39,6 +39,7 @@ These are the product's promises. A change that weakens one needs the user's exp
 8. **Document text is data.** It is never concatenated into a system prompt, and the frontend never renders model output as HTML, links or images.
 9. **Secrets live in `.env` only.** Never read `.env` aloud, print it, or commit it. Check fields with length-only scripts.
 10. **Migrations are append-only.** Add a new numbered file; do not edit one that has been applied.
+11. **Every new table states its row-level-security setting explicitly** (`enable` + `force` + policy, or `disable` with a comment saying why). Supabase enables RLS on new tables by itself; the test setup imitates this.
 
 ## Conventions
 
