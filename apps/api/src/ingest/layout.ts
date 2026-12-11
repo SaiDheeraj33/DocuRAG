@@ -375,16 +375,26 @@ export function tableToMarkdown(rows: string[][], headerRow?: string[]): string 
 /** A first row with no numeric cells is treated as the column headings. */
 export function splitHeader(rows: string[][]): { header?: string[]; body: string[][] } {
   if (rows.length < 2) return { body: rows };
-  // Header = the leading rows with no numeric cell. Multi-row headers are merged
-  // column by column so each column gets one complete heading.
-  let n = 0;
+  const labelOnly = (r: string[]) =>
+    r.every((c) => c.length === 0 || !NUMERIC.test(c) || PERIOD_LABEL.test(c));
+  if (!labelOnly(rows[0]!)) return { body: rows };
+  // The first row is the header. Further rows belong to it only when they are
+  // partial lines of a wrapped, multi-row header: text-only with gaps. A full
+  // row of text ("Hotel | EUR 160 | Line manager") is data, not header.
+  const width0 = Math.max(...rows.map((r) => r.length));
+  const filled = Array.from({ length: width0 }, (_, col) => (rows[0]![col] ?? '').length > 0);
+  let n = 1;
   while (
     n < rows.length - 1 &&
     n < 8 &&
-    rows[n]!.every((c) => c.length === 0 || !NUMERIC.test(c) || PERIOD_LABEL.test(c))
-  )
+    labelOnly(rows[n]!) &&
+    (rows[n]!.some((c) => c.length === 0) || filled.some((f) => !f))
+  ) {
+    rows[n]!.forEach((c, col) => {
+      if (c.length > 0) filled[col] = true;
+    });
     n++;
-  if (n === 0) return { body: rows };
+  }
   const width = Math.max(...rows.map((r) => r.length));
   const header = Array.from({ length: width }, (_, col) =>
     rows
