@@ -1,0 +1,33 @@
+{
+  "name": "docurag",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chat with your documents: private, cited, version-aware RAG.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev -w @docurag/api\" \"npm run dev -w @docurag/web\"",
+    "db:up": "docker compose up -d postgres",
+    "db:migrate": "npm run migrate -w @docurag/api",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "test": "npm run test --workspaces --if-present",
+    "eval": "npm run eval -w @docurag/api"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "concurrently": "^10.1.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.75.0"
+  }
+}

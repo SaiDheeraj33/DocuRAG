@@ -1,0 +1,57 @@
+# One command for everything:  docker compose up --build
+# Database only (for local dev): docker compose up -d postgres
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: docurag
+    ports:
+      - '5432:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d docurag']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://docurag_app:docurag_app@postgres:5432/docurag
+      MIGRATION_DATABASE_URL: postgres://docurag_owner:docurag_owner@postgres:5432/docurag
+      FILE_STORE: disk
+      FILE_STORE_DIR: /data/files
+      WEB_ORIGIN: http://localhost:3000
+      API_ORIGIN: http://localhost:4000
+      PORT: '4000'
+    ports:
+      - '4000:4000'
+    volumes:
+      - filedata:/data/files
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_ORIGIN: http://localhost:4000
+    environment:
+      API_INTERNAL_ORIGIN: http://api:4000
+    ports:
+      - '3000:3000'
+    depends_on:
+      - api
+
+volumes:
+  pgdata:
+  filedata:
