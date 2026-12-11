@@ -1,0 +1,157 @@
+@import 'tailwindcss';
+
+/*
+ * Design tokens. Components use the semantic names (bg-surface, text-muted-fg,
+ * border-line …), never raw hex values, so light and dark stay in step.
+ * Direction: minimal, neutral surfaces, one violet accent. Green and amber are
+ * reserved for meaning: "verified against the source" and "not verified".
+ */
+:root {
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --sidebar: #f4f4f5;
+  --fg: #18181b;
+  --muted: #f4f4f5;
+  --muted-fg: #52525b;
+  --subtle-fg: #71717a;
+  --line: #e4e4e7;
+  --line-strong: #d4d4d8;
+  --primary: #7c3aed;
+  --primary-hover: #6d28d9;
+  --primary-soft: #f5f3ff;
+  --on-primary: #ffffff;
+  --ok: #047857;
+  --ok-soft: #ecfdf5;
+  --ok-line: #a7f3d0;
+  --warn: #b45309;
+  --warn-soft: #fffbeb;
+  --warn-line: #fde68a;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+  --mark: #fef08a;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0c0c0f;
+    --surface: #141418;
+    --sidebar: #101013;
+    --fg: #f4f4f5;
+    --muted: #1e1e24;
+    --muted-fg: #a1a1aa;
+    --subtle-fg: #8b8b94;
+    --line: #27272a;
+    --line-strong: #3f3f46;
+    --primary: #8b5cf6;
+    --primary-hover: #a78bfa;
+    --primary-soft: #1f1a33;
+    --on-primary: #0c0c0f;
+    --ok: #34d399;
+    --ok-soft: #0a2a20;
+    --ok-line: #14532d;
+    --warn: #fbbf24;
+    --warn-soft: #2a2008;
+    --warn-line: #713f12;
+    --danger: #f87171;
+    --danger-soft: #2a1010;
+    --mark: #6b5800;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.5);
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sidebar: var(--sidebar);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-muted-fg: var(--muted-fg);
+  --color-subtle-fg: var(--subtle-fg);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
+  --color-on-primary: var(--on-primary);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-ok-line: var(--ok-line);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-line: var(--warn-line);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-mark: var(--mark);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --shadow-card: var(--shadow);
+}
+
+html {
+  color-scheme: light dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-feature-settings: 'cv11', 'ss01';
+  -webkit-font-smoothing: antialiased;
+}
+
+/* One visible focus style everywhere, for keyboard users. */
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+mark {
+  background: var(--mark);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+/* Quote highlight on the original PDF page (react-pdf text layer). */
+.react-pdf__Page__textContent mark {
+  color: transparent;
+  background: rgb(250 204 21 / 0.45);
+  padding: 0;
+}
+
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.animate-rise {
+  animation: rise 180ms ease-out;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.2;
+  }
+}
+.animate-blink {
+  animation: blink 1s steps(2) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,4 +1,5 @@
 import js from '@eslint/js';
+import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
@@ -10,7 +11,10 @@ export default tseslint.config(
       '**/.next/**',
       '**/coverage/**',
       '**/next-env.d.ts',
-      'eval/reports/**',
+      'apps/web/public/**',
+      'apps/api/eval/reports/**',
+      'playwright-report/**',
+      'test-results/**',
     ],
   },
   js.configs.recommended,
@@ -32,8 +36,17 @@ export default tseslint.config(
     },
   },
   {
-    // Command-line tools and the eval runner print to the terminal on purpose.
-    files: ['apps/api/src/cli/**', 'apps/api/eval/**', '**/*.config.*'],
+    files: ['apps/web/**/*.{ts,tsx}'],
+    plugins: { 'react-hooks': reactHooks },
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
+    },
+  },
+  {
+    // Command-line tools, the eval runner and browser tests print on purpose.
+    files: ['apps/api/src/cli/**', 'apps/api/eval/**', 'apps/web/scripts/**', 'e2e/**', '**/*.config.*'],
     rules: { 'no-console': 'off' },
   },
 );
