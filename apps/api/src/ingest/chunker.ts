@@ -17,6 +17,13 @@ export interface ChunkDraft {
 export const TARGET_CHARS = 1100;
 export const MAX_CHARS = 1500;
 const MIN_CHARS = 220;
+/**
+ * Tables get a lower ceiling. Digits and separators cost far more tokens per
+ * character than prose, so a 1,500-character table overflows the reranker's
+ * window and its later rows are never seen. Measured in the eval: store rows
+ * near the end of a long table passage were scored as irrelevant.
+ */
+export const TABLE_MAX_CHARS = 800;
 
 function splitLongText(text: string): string[] {
   if (text.length <= MAX_CHARS) return [text];
@@ -138,7 +145,8 @@ export function chunkBlocks(blocks: Block[]): ChunkDraft[] {
     };
     for (const row of body) {
       const rowLen = row.join(' | ').length + 4;
-      if (group.length > 0 && prefix.length + headerLen + groupLen + rowLen > MAX_CHARS) emit();
+      if (group.length > 0 && prefix.length + headerLen + groupLen + rowLen > TABLE_MAX_CHARS)
+        emit();
       group.push(row);
       groupLen += rowLen;
     }

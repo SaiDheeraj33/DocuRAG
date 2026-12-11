@@ -68,3 +68,20 @@ export interface AiStack {
   /** Answer models in order of preference. Later ones are fallbacks. */
   chat: ChatModel[];
 }
+
+/**
+ * Retry a provider call after a network failure or a server-side error (5xx),
+ * with a short backoff. Quota and rate-limit errors are not retried here: the
+ * caller moves to another model instead.
+ */
+export async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      const transient = err instanceof ProviderError && err.status >= 500;
+      if (!transient || i >= attempts) throw err;
+      await new Promise((r) => setTimeout(r, 400 * 2 ** (i - 1)));
+    }
+  }
+}

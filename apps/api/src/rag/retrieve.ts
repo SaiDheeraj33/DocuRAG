@@ -15,6 +15,8 @@ export interface Candidate {
   kind: 'text' | 'table';
   content: string;
   score: number;
+  /** Cosine similarity between the question and this passage (0 when not computed). */
+  similarity: number;
 }
 
 const STOPWORDS = new Set(
@@ -50,15 +52,17 @@ const SELECT = `
   c.ord, c.page_start as "pageStart", c.page_end as "pageEnd",
   c.section_path as "sectionPath", c.kind, c.content`;
 
-interface Row extends Omit<Candidate, 'uploadedAt' | 'score'> {
+interface Row extends Omit<Candidate, 'uploadedAt' | 'score' | 'similarity'> {
   uploadedAt: Date;
   score: string | number;
+  similarity: string | number;
 }
 
 const toCandidate = (r: Row): Candidate => ({
   ...r,
   uploadedAt: r.uploadedAt.toISOString(),
   score: Number(r.score),
+  similarity: Number(r.similarity),
 });
 
 /**
@@ -109,7 +113,7 @@ export async function hybridSearch(
       from (select id, r from vec union all select id, r from kw) hits
       group by id
     )
-    select ${SELECT}, f.score
+    select ${SELECT}, f.score, 1 - (c.embedding <=> $1::vector) as similarity
     from fused f
     join chunks c on c.id = f.id
     join documents d on d.id = c.document_id
@@ -149,7 +153,7 @@ export async function representativeChunks(
       where (rn - 1) % greatest(1, ceil(grand_total::numeric / $2)::int) = 0
       limit $2
     )
-    select ${SELECT}, 0 as score
+    select ${SELECT}, 0 as score, 0 as similarity
     from picked p
     join chunks c on c.id = p.id
     join documents d on d.id = c.document_id
@@ -166,7 +170,7 @@ export async function tableContinuations(db: Db, tables: Candidate[]): Promise<C
   if (tables.length === 0) return [];
   const { rows } = await db.query<Row>(
     `
-    select ${SELECT}, 0 as score
+    select ${SELECT}, 0 as score, 0 as similarity
     from chunks c
     join documents d on d.id = c.document_id
     join document_versions v on v.id = c.version_id

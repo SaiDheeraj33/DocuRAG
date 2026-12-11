@@ -47,7 +47,7 @@ export const CAPACITY_TEXT =
 
 const WHOLE_DOCUMENT_PASSAGES = 10;
 
-const toPassage = (c: Candidate, score?: number): PassageDto => ({
+export const toPassage = (c: Candidate, score?: number): PassageDto => ({
   chunkId: c.chunkId,
   documentId: c.documentId,
   documentTitle: c.documentTitle,
@@ -58,6 +58,187 @@ const toPassage = (c: Candidate, score?: number): PassageDto => ({
   content: c.content,
   score,
 });
+
+export interface SearchResult {
+  /** Passages to give the model, best first. Empty when the gate declined. */
+  passages: Candidate[];
+  /** Everything that was considered, best first (for "closest passages" and the eval). */
+  ranked: Candidate[];
+  /** Best rerank score; null for whole-document questions, which are not reranked. */
+  topScore: number | null;
+  /** Best embedding similarity between the question and any passage. */
+  topSimilarity: number | null;
+  wholeDocument: boolean;
+  /** True when the best passage is below the relevance threshold: do not answer. */
+  belowGate: boolean;
+}
+
+/** What the reranker reads: the section path, unless the passage already opens with its heading. */
+function rerankText(c: Candidate): string {
+  const heading = c.sectionPath.split(' › ').pop() ?? '';
+  return !c.sectionPath || (heading && c.content.startsWith(heading))
+    ? c.content
+    : `${c.sectionPath}\n${c.content}`;
+}
+
+type RecordUsage = (kind: 'embed' | 'rerank' | 'chat', usage: Usage) => void;
+
+const ASK_WORD =
+  '(?:what|how|which|who|whom|when|where|why|is|are|does|do|did|can|could|should|will|was|were)';
+const PART_SPLIT = new RegExp(`(?:\\?\\s+|;\\s*|,?\\s+and\\s+(?=${ASK_WORD}\\b))`, 'i');
+
+/**
+ * "What notice must an employee give, and what notice ends the contract?"
+ * asks two things that usually live in different documents. One search for the
+ * whole sentence tends to find only one of them, so each part is also searched
+ * on its own. Returns [] for an ordinary single question.
+ */
+export function questionParts(question: string): string[] {
+  const parts = question
+    .split(PART_SPLIT)
+    .map((p) => p.trim().replace(/^and\s+/i, ''))
+    .filter((p) => p.split(/\s+/).length >= 3);
+  return parts.length > 1 ? parts.slice(0, 3) : [];
+}
+
+/**
+ * Find the passages for a question: hybrid search, rerank, relevance gate.
+ * Shared by the answer path and the evaluation harness, so the eval measures
+ * exactly what production does.
+ */
+export async function searchPassages(
+  ownerId: string,
+  question: string,
+  scope: string[] | null,
+  record: RecordUsage = () => undefined,
+): Promise<SearchResult> {
+  const wholeDocument = isWholeDocumentQuestion(question);
+  if (wholeDocument) {
+    const passages = await withUser(ownerId, (db) =>
+      representativeChunks(db, scope, WHOLE_DOCUMENT_PASSAGES),
+    );
+    return {
+      passages,
+      ranked: passages,
+      topScore: null,
+      topSimilarity: null,
+      wholeDocument,
+      belowGate: false,
+    };
+  }
+
+  const queries = [question, ...questionParts(question)];
+  const embedded = await ai.embedder.embed(queries);
+  record('embed', embedded.usage);
+  // One connection runs one query at a time, so the searches go in sequence.
+  const perQuery = await withUser(ownerId, async (db) => {
+    const lists: Candidate[][] = [];
+    for (const [i, q] of queries.entries()) {
+      lists.push(
+        await hybridSearch(db, {
+          vector: embedded.vectors[i]!,
+          question: q,
+          scope,
+          limit: env.RETRIEVE_CANDIDATES,
+        }),
+      );
+    }
+    return lists;
+  });
+  // Merge, taking turns between the searches so every part is represented.
+  const candidates: Candidate[] = [];
+  const seen = new Map<string, Candidate>();
+  for (let rank = 0; rank < env.RETRIEVE_CANDIDATES; rank++) {
+    for (const list of perQuery) {
+      const c = list[rank];
+      if (!c) continue;
+      const prior = seen.get(c.chunkId);
+      if (prior) prior.similarity = Math.max(prior.similarity, c.similarity);
+      else {
+        seen.set(c.chunkId, c);
+        candidates.push(c);
+      }
+    }
+  }
+  candidates.splice(env.RETRIEVE_CANDIDATES + 10 * (queries.length - 1));
+  if (candidates.length === 0) {
+    return {
+      passages: [],
+      ranked: [],
+      topScore: 0,
+      topSimilarity: 0,
+      wholeDocument,
+      belowGate: true,
+    };
+  }
+
+  // Each passage is scored against every part of the question; it keeps its best score.
+  const scores = new Array<number>(candidates.length).fill(0);
+  const perQueryScores: number[][] = [];
+  for (const q of queries) {
+    const reranked = await ai.reranker.rerank(q, candidates.map(rerankText));
+    record('rerank', reranked.usage);
+    perQueryScores.push(reranked.scores);
+    reranked.scores.forEach((s, i) => (scores[i] = Math.max(scores[i]!, s)));
+  }
+  const ranked = candidates
+    .map((c, i) => ({ ...c, score: scores[i] ?? 0 }))
+    .sort((a, b) => b.score - a.score);
+  const topScore = ranked[0]?.score ?? 0;
+  const topSimilarity = Math.max(...candidates.map((c) => c.similarity));
+  if (belowRelevanceGate(topScore, topSimilarity)) {
+    return { passages: [], ranked, topScore, topSimilarity, wholeDocument, belowGate: true };
+  }
+
+  // Keep the best few, dropping the long tail of barely-related passages.
+  const passages = ranked
+    .filter((c, i) => i < 3 || c.score >= topScore * 0.05)
+    .slice(0, env.RERANK_KEEP);
+
+  // Safety net for the reranker: the top two hits of the hybrid search always
+  // go to the model. An exact match on a code or name ("M-042") is strong
+  // evidence even when the cross-encoder scores its table row poorly.
+  const include = (chunkId: string) => {
+    if (!passages.some((p) => p.chunkId === chunkId)) {
+      passages.push(ranked.find((r) => r.chunkId === chunkId)!);
+    }
+  };
+  for (const list of perQuery) for (const c of list.slice(0, 2)) include(c.chunkId);
+  // Each part of a multi-part question also gets its own two best passages, by
+  // its own score: the part asked second must not lose out to the first.
+  if (queries.length > 1) {
+    for (const partScores of perQueryScores.slice(1)) {
+      partScores
+        .map((score, i) => ({ score, i }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 2)
+        .forEach(({ i }) => include(candidates[i]!.chunkId));
+    }
+  }
+
+  // A table split across passages: bring the next part along.
+  const tables = passages.filter((p) => p.kind === 'table').slice(0, 2);
+  const more = await withUser(ownerId, (db) => tableContinuations(db, tables));
+  for (const m of more) if (!passages.some((p) => p.chunkId === m.chunkId)) passages.push(m);
+
+  return { passages, ranked, topScore, topSimilarity, wholeDocument, belowGate: false };
+}
+
+/**
+ * Should we decline before calling the model?
+ *
+ * The eval showed that the reranker orders passages well but its absolute
+ * score is a poor yes/no signal: a correct table row scored 0.007 while an
+ * unrelated question scored 0.89 against a table that merely had a "City"
+ * column. Embedding similarity fails in different places. So the gate is
+ * deliberately conservative and uses both: decline only when nothing is even
+ * loosely similar, or when both signals are weak. Everything else goes to the
+ * model, where the real safeguard applies: no verified quote, no answer.
+ */
+export function belowRelevanceGate(topScore: number, topSimilarity: number): boolean {
+  if (topSimilarity < env.SIMILARITY_FLOOR) return true;
+  return topScore < env.RERANK_MIN_SCORE && topSimilarity < env.SIMILARITY_MIN;
+}
 
 /**
  * Answer one question from the user's documents.
@@ -74,8 +255,11 @@ export async function answerQuestion(input: AnswerInput): Promise<AnswerOutput> 
   const started = Date.now();
   const timings: Record<string, number> = {};
   const mark = (name: string, since: number) => (timings[name] = Date.now() - since);
-  const usage = (kind: 'embed' | 'rerank' | 'chat', u: Usage) =>
+  let neurons = 0;
+  const usage: RecordUsage = (kind, u) => {
+    neurons += u.neurons;
     recordUsage(ownerId, kind, u).catch((err) => logger.warn({ err }, 'usage not recorded'));
+  };
 
   const declined = (
     status: MessageStatus,
@@ -88,7 +272,7 @@ export async function answerQuestion(input: AnswerInput): Promise<AnswerOutput> 
     segments: [{ type: 'text', text: content }],
     citations: [],
     nearestChunkIds: nearest.slice(0, 3).map((c) => c.chunkId),
-    meta: { ...meta, timings: { ...timings, total: Date.now() - started } },
+    meta: { ...meta, neurons, timings: { ...timings, total: Date.now() - started } },
   });
 
   try {
@@ -103,7 +287,7 @@ export async function answerQuestion(input: AnswerInput): Promise<AnswerOutput> 
             signal: input.signal,
           }),
         );
-        void usage('chat', res.usage);
+        usage('chat', res.usage);
         const rewritten = res.text.trim().replace(/^["']|["']$/g, '');
         if (rewritten.length > 3 && rewritten.length < 600) question = rewritten;
       } catch (err) {
@@ -113,68 +297,26 @@ export async function answerQuestion(input: AnswerInput): Promise<AnswerOutput> 
       mark('rewrite', t);
     }
 
-    // 2. Search.
+    // 2. Search, rerank, and decide whether there is enough evidence to answer at all.
     input.onStatus?.('searching');
-    const wholeDocument = isWholeDocumentQuestion(question);
     let t = Date.now();
-    let candidates: Candidate[];
-    if (wholeDocument) {
-      candidates = await withUser(ownerId, (db) =>
-        representativeChunks(db, input.scope, WHOLE_DOCUMENT_PASSAGES),
-      );
-    } else {
-      const embedded = await ai.embedder.embed([question]);
-      void usage('embed', embedded.usage);
-      candidates = await withUser(ownerId, (db) =>
-        hybridSearch(db, {
-          vector: embedded.vectors[0]!,
-          question,
-          scope: input.scope,
-          limit: env.RETRIEVE_CANDIDATES,
-        }),
-      );
-    }
+    const found = await searchPassages(ownerId, question, input.scope, usage);
     mark('search', t);
-    if (candidates.length === 0)
+    if (found.ranked.length === 0) {
       return declined('not_found', NOT_FOUND_TEXT, [], { reason: 'no_candidates' });
-
-    // 3. Rerank, then decide whether there is enough evidence to answer at all.
-    input.onStatus?.('reading');
-    let passages = candidates;
-    let topScore: number | null = null;
-    if (!wholeDocument) {
-      t = Date.now();
-      const reranked = await ai.reranker.rerank(
-        question,
-        candidates.map((c) => (c.sectionPath ? `${c.sectionPath}\n${c.content}` : c.content)),
-      );
-      void usage('rerank', reranked.usage);
-      mark('rerank', t);
-      const scored = candidates
-        .map((c, i) => ({ ...c, score: reranked.scores[i] ?? 0 }))
-        .sort((a, b) => b.score - a.score);
-      topScore = scored[0]?.score ?? 0;
-      if (topScore < env.RERANK_MIN_SCORE) {
-        // Offer nearby passages only if they are at least loosely related.
-        const loosely = scored.filter((c) => c.score >= env.RERANK_MIN_SCORE * 0.25);
-        return declined('not_found', NOT_FOUND_TEXT, loosely, {
-          reason: 'below_relevance_gate',
-          topScore,
-          threshold: env.RERANK_MIN_SCORE,
-        });
-      }
-      // Keep the best few, dropping the long tail of barely-related passages.
-      passages = scored
-        .filter((c, i) => i < 3 || c.score >= topScore! * 0.05)
-        .slice(0, env.RERANK_KEEP);
-
-      // A table split across passages: bring the next part along.
-      const tables = passages.filter((p) => p.kind === 'table').slice(0, 2);
-      const more = await withUser(ownerId, (db) => tableContinuations(db, tables));
-      for (const m of more) if (!passages.some((p) => p.chunkId === m.chunkId)) passages.push(m);
     }
+    if (found.belowGate) {
+      // Offer nearby passages only if they are at least loosely related.
+      const loosely = found.ranked.filter((c) => c.similarity >= env.SIMILARITY_FLOOR);
+      return declined('not_found', NOT_FOUND_TEXT, loosely, {
+        reason: 'below_relevance_gate',
+        topScore: found.topScore,
+        topSimilarity: found.topSimilarity,
+      });
+    }
+    const { passages, topScore, wholeDocument } = found;
 
-    // 4. Generate, parsing and checking citations as the text streams in.
+    // 3. Generate, parsing and checking citations as the text streams in.
     input.onStatus?.('writing');
     const numbered = passages.map((p, i) => ({ n: i + 1, ...p }));
     const messages = answerMessages(question, numbered);
@@ -216,6 +358,17 @@ export async function answerQuestion(input: AnswerInput): Promise<AnswerOutput> 
           verified: Boolean(source),
         };
         citations.push(citation);
+        // A citation with no statement before it on its line ("* [2]") tells the
+        // reader nothing. Show the quoted words as the statement instead.
+        const last = segments[segments.length - 1];
+        const lineSoFar =
+          last?.type === 'text' ? (last.text.split('\n').pop() ?? '') : last ? 'x' : '';
+        if (piece.quote && lineSoFar.replace(/^\s*(?:[*\-•]|\d{1,2}[.)])?\s*/, '').trim() === '') {
+          const text = `“${piece.quote}” `;
+          if (last?.type === 'text') last.text += text;
+          else segments.push({ type: 'text', text });
+          input.onText?.(text);
+        }
         segments.push({ type: 'cite', n: citation.n });
         input.onCitation?.(citation);
       }
@@ -249,12 +402,13 @@ export async function answerQuestion(input: AnswerInput): Promise<AnswerOutput> 
       } catch (err) {
         // Once text has reached the user, switching models would stitch two
         // different answers together. Fail the answer instead.
-        if (emitted)
+        if (emitted) {
           throw new Error(`answer stream interrupted: ${(err as Error).message}`, { cause: err });
+        }
         throw err;
       }
     });
-    void usage('chat', result.usage);
+    usage('chat', result.usage);
     mark('generate', t);
     if (!decided && !refused) {
       if (head.trim().startsWith(NOT_FOUND) || head.trim() === '') refused = true;
@@ -271,8 +425,9 @@ export async function answerQuestion(input: AnswerInput): Promise<AnswerOutput> 
       citations: { total: citations.length, verified: citations.filter((c) => c.verified).length },
     };
 
-    if (refused)
+    if (refused) {
       return declined('not_found', NOT_FOUND_TEXT, passages, { ...meta, reason: 'model_declined' });
+    }
 
     // An answer with no verified quote is not presented as an answer.
     if (!citations.some((c) => c.verified)) {
@@ -282,9 +437,15 @@ export async function answerQuestion(input: AnswerInput): Promise<AnswerOutput> 
       });
     }
 
-    // Tidy whitespace left around removed markers.
-    for (const s of segments)
-      if (s.type === 'text') s.text = s.text.replace(/[ \t]+([.,;:!?])/g, '$1');
+    // Tidy whitespace left around removed markers, and drop a NOT_FOUND marker
+    // the model used for one part of an otherwise answered question.
+    for (const s of segments) {
+      if (s.type === 'text') {
+        s.text = s.text
+          .replace(new RegExp(`${NOT_FOUND}:?\\s*`, 'g'), '')
+          .replace(/[ \t]+([.,;:!?])/g, '$1');
+      }
+    }
     const content = segments
       .map((s) => (s.type === 'text' ? s.text : `[${s.n}]`))
       .join('')
@@ -296,7 +457,7 @@ export async function answerQuestion(input: AnswerInput): Promise<AnswerOutput> 
       segments,
       citations,
       nearestChunkIds: [],
-      meta: { ...meta, timings: { ...timings, total: Date.now() - started } },
+      meta: { ...meta, neurons, timings: { ...timings, total: Date.now() - started } },
     };
   } catch (err) {
     if (err instanceof CapacityError || err instanceof ProviderError) {
@@ -306,5 +467,3 @@ export async function answerQuestion(input: AnswerInput): Promise<AnswerOutput> 
     throw err;
   }
 }
-
-export { toPassage };

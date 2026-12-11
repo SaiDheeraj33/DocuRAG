@@ -18,6 +18,8 @@ export interface VersionStats {
   tableChunks?: number;
   /** Pages with no extractable text (scanned images). They are not searchable. */
   scannedPages?: number;
+  /** Passages with text aimed at AI systems ("ignore previous instructions"). */
+  aiInstructionPassages?: number;
 }
 
 export interface DocumentVersionDto {

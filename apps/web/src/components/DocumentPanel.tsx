@@ -7,6 +7,7 @@ import {
   MessageSquareText,
   RotateCw,
   ScanLine,
+  ShieldAlert,
   Trash2,
   X,
 } from 'lucide-react';
@@ -259,6 +260,20 @@ export function DocumentPanel({
               searchable passages
               {stats.tableChunks ? ` · ${stats.tableChunks} from tables` : ''}
             </p>
+            {!!stats.aiInstructionPassages && (
+              <p className="mt-2 flex items-start gap-2 rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-[13px] text-warn">
+                <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span>
+                  {stats.aiInstructionPassages === 1
+                    ? 'One passage'
+                    : `${stats.aiInstructionPassages} passages`}{' '}
+                  in this document contain instructions aimed at AI assistants, such as “ignore
+                  previous instructions”. Answers will not treat{' '}
+                  {stats.aiInstructionPassages === 1 ? 'it' : 'them'} as facts. If you did not
+                  expect this, check where the document came from.
+                </span>
+              </p>
+            )}
             {!!stats.scannedPages && (
               <p className="mt-2 flex items-start gap-2 rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-[13px] text-warn">
                 <ScanLine className="mt-0.5 size-4 shrink-0" aria-hidden />

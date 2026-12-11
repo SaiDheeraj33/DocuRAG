@@ -17,4 +17,8 @@ process.env.FILE_STORE_DIR = path.join(os.tmpdir(), 'docurag-test-files');
 process.env.AI_PROVIDER = 'fake';
 process.env.USER_MAX_DOCUMENTS = '5';
 process.env.USER_DAILY_QUESTIONS = '50';
+// With the fake models only the (fake) reranker score is meaningful: make the
+// gate depend on it alone.
 process.env.RERANK_MIN_SCORE = '0.34';
+process.env.SIMILARITY_MIN = '1';
+process.env.SIMILARITY_FLOOR = '0';
