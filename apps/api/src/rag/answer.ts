@@ -155,7 +155,9 @@ export async function answerQuestion(input: AnswerInput): Promise<AnswerOutput> 
         .sort((a, b) => b.score - a.score);
       topScore = scored[0]?.score ?? 0;
       if (topScore < env.RERANK_MIN_SCORE) {
-        return declined('not_found', NOT_FOUND_TEXT, scored, {
+        // Offer nearby passages only if they are at least loosely related.
+        const loosely = scored.filter((c) => c.score >= env.RERANK_MIN_SCORE * 0.25);
+        return declined('not_found', NOT_FOUND_TEXT, loosely, {
           reason: 'below_relevance_gate',
           topScore,
           threshold: env.RERANK_MIN_SCORE,
