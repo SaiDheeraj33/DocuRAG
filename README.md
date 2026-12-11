@@ -2,7 +2,7 @@
 
 Upload your documents and ask questions in plain language. Every answer quotes the exact words it came from, our code checks each quote against the document before you see it, and when the answer is not in your documents the app says so instead of guessing.
 
-**Live app:** _deployment in progress; link will be added here._
+**Live app:** https://docu-rag-seven.vercel.app (free hosting: if nobody has used it for a while, the first request can take up to a minute while the server wakes).
 **Run it yourself:** `docker compose up --build`, then open http://localhost:3000 ([details](#run-it)).
 
 ## What early users asked for, and what the app does
@@ -92,7 +92,7 @@ npm run e2e                       # browser test against a running app
 npm run eval                      # the evaluation above; uses about 8% of the daily free AI allowance
 ```
 
-Deploying to free hosting: [docs/DEPLOY.md](docs/DEPLOY.md).
+Deploying to free hosting: [docs/DEPLOY.md](docs/DEPLOY.md). The live app runs on Vercel (web), Render (API) and Supabase (database and files), all in Singapore.
 
 ## Decisions and trade-offs
 
