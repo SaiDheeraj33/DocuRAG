@@ -20,3 +20,5 @@ coverage/
 Thumbs.db
 .vscode/*
 !.vscode/extensions.json
+playwright-report/
+test-results/

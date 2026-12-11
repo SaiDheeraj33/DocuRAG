@@ -53,3 +53,11 @@ The deletion test asserted that no copy of the deleted text remained, but its qu
 
 **14. Verifying isolation as the wrong role.**
 The first draft of the tests inspected the database as the table owner. Because row-level security is forced, the owner sees nothing either, so every "nothing is left" assertion would have passed even if deletion did nothing. The checks now use a superuser connection, the only role that sees everything.
+
+## Frontend
+
+**15. A question could land in the wrong chat.**
+The chat screen decided which conversation to post to from a value captured when the component last rendered. Clicking "New chat" and typing immediately sent the question to the previous conversation, and the screen then showed an answer under the heading "New chat". It also meant that deleting a document left its now-redacted answer visible. A person clicking at normal speed would rarely hit it; the browser test, which acts instantly, hit it on its first run. The active chat is now tracked in a ref that changes at the moment of the click.
+
+**16. Tested the wrong application.**
+The first browser run "passed" the landing-page step against a different app that was already running on port 3000 on the development machine. The screenshot showed someone else's sign-in page. Caught only because the screenshots were opened and looked at, not just counted as passing. The web port is now read from `.env`, and the other app was left untouched.
