@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { NextConfig } from 'next';
 
 const config: NextConfig = {
@@ -7,6 +8,8 @@ const config: NextConfig = {
   transpilePackages: ['@docurag/shared'],
   // Self-contained server output for the Docker image.
   output: 'standalone',
+  // Monorepo: trace dependencies from the repo root, where node_modules is hoisted.
+  outputFileTracingRoot: path.join(import.meta.dirname, '../../'),
   async headers() {
     return [
       {

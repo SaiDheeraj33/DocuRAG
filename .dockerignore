@@ -1,0 +1,14 @@
+**/node_modules
+**/.next
+**/dist
+.git
+.env
+.env.*
+!.env.example
+.data
+docs
+e2e
+test-results
+playwright-report
+apps/api/eval/reports
+apps/api/eval/.cache
