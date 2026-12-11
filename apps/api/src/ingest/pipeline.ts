@@ -7,6 +7,7 @@ import { decryptFile } from '../storage/crypto';
 import { fileStore } from '../storage/fileStore';
 import { capacityAvailable, recordUsage } from '../usage';
 import { chunkBlocks, searchText } from './chunker';
+import { looksLikeInjection } from '../rag/injection';
 import { generateOverview } from './overview';
 import { parseDocument, ParseError } from './parse';
 
@@ -131,6 +132,7 @@ export async function ingestVersion(ownerId: string, versionId: string): Promise
     chunks: chunks.length,
     tableChunks: chunks.filter((c) => c.kind === 'table').length,
     scannedPages: parsed.scannedPages.length,
+    aiInstructionPassages: chunks.filter((c) => looksLikeInjection(c.content)).length,
   };
   const purgedKeys = await activate(ownerId, version, parsed.pageCount, stats);
   // Files of replaced versions go last, after the database no longer points at
