@@ -58,7 +58,11 @@ const schema = z.object({
   // Retrieval tuning (set from the eval, see eval/reports).
   RETRIEVE_CANDIDATES: int(40),
   RERANK_KEEP: int(8),
-  RERANK_MIN_SCORE: num(0.2),
+  // The relevance gate (see rag/answer.ts). Values come from the eval; the
+  // reranker's absolute score alone proved unreliable, so two signals are used.
+  RERANK_MIN_SCORE: num(0.02),
+  SIMILARITY_MIN: num(0.54),
+  SIMILARITY_FLOOR: num(0.45),
 });
 
 export type Env = z.infer<typeof schema>;
