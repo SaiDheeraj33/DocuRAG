@@ -1,13 +1,35 @@
 # Deploying DocuRAG for free
 
-Three free services: **Supabase** (database and file storage), **Render** (API and ingestion worker), **Vercel** (web app). A free **UptimeRobot** monitor keeps the API from sleeping. None of these needs a card.
+Four free accounts: **Supabase** (database and file storage), **Render** (API), **Vercel** (website) and **UptimeRobot** (keeps the API awake). None needs a card.
 
-Pick regions close together: Supabase **Southeast Asia (Singapore)** and Render **Singapore**, or another matching pair.
+Order matters: Supabase → Render → Vercel → back to Render for one setting → UptimeRobot.
 
-## 1. Supabase: database and storage
+Keep a private note open while you work. You will collect values in it; never commit them or paste them in chat.
 
-1. Create a project named `docurag`. Save the database password.
-2. **SQL editor** → run the following, replacing both passwords with long random strings:
+## 0. Generate four secrets
+
+In any terminal with Node.js, run this four times:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"
+```
+
+Label them in your note: `OWNER_PASSWORD`, `APP_PASSWORD`, `BETTER_AUTH_SECRET`, `FILE_MASTER_KEY`.
+
+For `FILE_MASTER_KEY` use a base64 value instead:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+```
+
+`FILE_MASTER_KEY` encrypts every stored file. If it is lost, those files cannot be read.
+
+## 1. Supabase: database and file storage
+
+1. Go to supabase.com → **Start your project** → sign up.
+2. **New project**. Name `docurag`. Click **Generate a password** for the database and save it in your note as `SUPABASE_DB_PASSWORD`. Region **Southeast Asia (Singapore)**. Plan **Free**. Create.
+3. Wait until the project shows as ready (about two minutes).
+4. **SQL Editor** (left sidebar) → **New query** → paste, replace the two passwords with yours, and **Run**:
 
    ```sql
    create extension if not exists vector;
@@ -18,44 +40,72 @@ Pick regions close together: Supabase **Southeast Asia (Singapore)** and Render 
    grant docurag_owner to postgres;
    ```
 
-   `docurag_owner` owns the tables and runs migrations. `docurag_app` is what the API uses. It owns nothing and cannot bypass row-level security.
+   You should see "Success. No rows returned".
 
-3. **Project Settings → Database → Connection string → Session pooler.** Copy the URI. You need it twice, once per role: replace `postgres.<ref>` with `docurag_owner.<ref>` or `docurag_app.<ref>`, and use that role's password.
-4. **Storage** → create a bucket named `documents` (private).
-5. **Project Settings → Storage → S3 access keys** → create a key. Copy the endpoint, region, access key id and secret.
+5. **Turn off the automatic public API.** The app has its own API and does not use Supabase's. **Project Settings → Data API** → turn **Enable Data API** off → Save. This removes a route to the database that the app never needs.
+6. **Connection string.** Click **Connect** (top of the page) → **Session pooler**. Copy the URI. It looks like:
 
-## 2. Render: API
+   `postgresql://postgres.abcdefgh:[YOUR-PASSWORD]@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres`
 
-1. Sign in with GitHub. **New → Blueprint** and choose this repository; Render reads `render.yaml`.
-2. Fill in the variables it asks for:
+   Make two copies in your note:
+   - `MIGRATION_DATABASE_URL`: change `postgres.abcdefgh` to `docurag_owner.abcdefgh`, and `[YOUR-PASSWORD]` to `OWNER_PASSWORD`.
+   - `DATABASE_URL`: change `postgres.abcdefgh` to `docurag_app.abcdefgh`, and `[YOUR-PASSWORD]` to `APP_PASSWORD`.
 
-   | Variable                                                               | Value                                                                                             |
-   | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-   | `DATABASE_URL`                                                         | Session pooler URI for `docurag_app`                                                              |
-   | `MIGRATION_DATABASE_URL`                                               | Session pooler URI for `docurag_owner`                                                            |
-   | `BETTER_AUTH_SECRET`, `FILE_MASTER_KEY`                                | New random values (`node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`) |
-   | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`                        | From Cloudflare                                                                                   |
-   | `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | From Supabase step 5                                                                              |
-   | `WEB_ORIGIN`                                                           | The Vercel address from step 3 (set it after step 3, then redeploy)                               |
-   | `API_ORIGIN`                                                           | This service's own address, e.g. `https://docurag-api.onrender.com`                               |
+7. **Storage** (left sidebar) → **New bucket** → name `documents` → leave **Public bucket** off → Create.
+8. **Project Settings → Storage → S3 Connection**. Make sure S3 access is enabled. Copy **Endpoint** (`S3_ENDPOINT`) and **Region** (`S3_REGION`). Under **S3 Access Keys** → **New access key** → description `docurag-api` → Create. Copy **Access key ID** (`S3_ACCESS_KEY_ID`) and **Secret access key** (`S3_SECRET_ACCESS_KEY`). The secret is shown only once.
 
-3. Deploy. Migrations run on start. Check `https://<api>/api/health` returns `{"ok":true}`.
+## 2. Render: the API
 
-Keep `FILE_MASTER_KEY` safe: losing it makes every stored file unreadable.
+1. Go to render.com → **Get Started** → **GitHub**. When GitHub asks which repositories Render may see, allow **SaiDheeraj33/DocuRAG**.
+2. **New** (top right) → **Blueprint** → choose **DocuRAG** → **Connect**. Render reads `render.yaml` and proposes one service, `docurag-api`, on the Free plan in Singapore.
+3. It asks for the values marked secret. Fill them in:
 
-## 3. Vercel: web app
+   | Variable                                                               | Value                                                  |
+   | ---------------------------------------------------------------------- | ------------------------------------------------------ |
+   | `DATABASE_URL`                                                         | from your note                                         |
+   | `MIGRATION_DATABASE_URL`                                               | from your note                                         |
+   | `BETTER_AUTH_SECRET`                                                   | from your note                                         |
+   | `FILE_MASTER_KEY`                                                      | from your note                                         |
+   | `CLOUDFLARE_ACCOUNT_ID`                                                | the same value as in your local `.env`                 |
+   | `CLOUDFLARE_API_TOKEN`                                                 | the same value as in your local `.env`                 |
+   | `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | from your note                                         |
+   | `API_ORIGIN`                                                           | `https://docurag-api.onrender.com`                     |
+   | `WEB_ORIGIN`                                                           | `https://example.com` for now; you change it in step 4 |
 
-1. Sign in with GitHub and import this repository.
-2. **Root Directory:** `apps/web`. The framework is detected as Next.js.
-3. Environment variable: `API_INTERNAL_ORIGIN` = the Render API address.
-4. Deploy, then put the Vercel address into Render's `WEB_ORIGIN` and redeploy the API.
+4. **Apply**. The first build takes 5 to 10 minutes. Open the service and watch **Logs** until you see `api listening`.
+5. Check the address at the top of the service page. If it is not exactly `https://docurag-api.onrender.com` (the name may have been taken), open **Environment**, set `API_ORIGIN` to the real address, and save.
+6. Open `https://<your-api-address>/api/health` in a browser. It should show `{"ok":true}`.
 
-## 4. UptimeRobot: keep the API awake
+If the logs show a database error, the usual cause is a typo in a connection string or password.
 
-Render's free services sleep after 15 minutes without traffic and take about a minute to wake. Add an HTTP monitor for `https://<api>/api/health` every 5 minutes. 750 free hours a month covers one service running all month.
+## 3. Vercel: the website
 
-## Check it
+1. Go to vercel.com → **Sign Up** → **Continue with GitHub**. Allow access to **SaiDheeraj33/DocuRAG**.
+2. **Add New… → Project** → **Import** next to DocuRAG.
+3. **Root Directory** → **Edit** → choose `apps/web` → Continue. The framework preset should say **Next.js**. Leave the build settings as they are.
+4. **Environment Variables**: name `API_INTERNAL_ORIGIN`, value your Render API address (e.g. `https://docurag-api.onrender.com`).
+5. **Deploy** (about 2 to 4 minutes).
+6. When it finishes, open the project and copy the **production domain** shown under **Domains**, for example `https://docurag.vercel.app`. Use this one, not the long address of a single deployment.
 
-1. Open the Vercel address and create an account.
-2. Upload a PDF, ask a question, click a citation, and check the original page shows the highlighted quote.
-3. Delete the document.
+## 4. Back to Render: connect the two
+
+1. Render → `docurag-api` → **Environment** → set `WEB_ORIGIN` to your Vercel production domain, with `https://` and no trailing slash.
+2. **Save Changes**. Render redeploys by itself (a few minutes).
+
+Until this is done, sign-up will fail with "Request origin not allowed". That is the security check working.
+
+## 5. UptimeRobot: keep the API awake
+
+Render's free plan puts the API to sleep after 15 minutes without visits, and waking takes about a minute. A ping every 5 minutes prevents that; 750 free hours a month is enough for one service all month.
+
+1. Go to uptimerobot.com → **Register for FREE**.
+2. **+ New monitor** → type **HTTP / website monitoring**.
+3. URL: `https://<your-api-address>/api/health`. Interval: **5 minutes**.
+4. **Create monitor**. It should turn green ("Up") within a few minutes.
+
+## 6. Check it
+
+1. Open your Vercel address → **Get started** → create an account.
+2. Upload a PDF and wait for the overview card.
+3. Ask a question, click a citation number, and check the highlighted quote on the original page.
+4. Delete the document.
