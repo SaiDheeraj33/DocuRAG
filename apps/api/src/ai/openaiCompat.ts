@@ -1,4 +1,5 @@
-import { CapacityError, ProviderError } from './types';
+import { describe } from './cloudflare';
+import { CapacityError, ProviderError, withRetry } from './types';
 import type { ChatMessage, ChatModel, ChatOptions, ChatResult, Usage } from './types';
 
 interface Config {
@@ -32,7 +33,16 @@ export class OpenAiCompatChat implements ChatModel {
     this.id = cfg.id;
   }
 
-  private async request(
+  // Retrying is safe here: nothing reaches the user until a response arrives.
+  private request(
+    messages: ChatMessage[],
+    stream: boolean,
+    options: ChatOptions,
+  ): Promise<Response> {
+    return withRetry(() => this.requestOnce(messages, stream, options));
+  }
+
+  private async requestOnce(
     messages: ChatMessage[],
     stream: boolean,
     options: ChatOptions,
@@ -55,7 +65,7 @@ export class OpenAiCompatChat implements ChatModel {
         signal,
       });
     } catch (err) {
-      throw new ProviderError(`${this.id}: request failed (${(err as Error).name})`, 503);
+      throw new ProviderError(`${this.id}: request failed (${describe(err)})`, 503);
     }
     if (res.status === 429)
       throw new CapacityError(`${this.id}: rate limit or daily allowance reached`);

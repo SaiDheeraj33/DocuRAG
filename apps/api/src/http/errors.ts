@@ -50,11 +50,9 @@ export function errorMiddleware(
     return;
   }
   if (err instanceof ZodError) {
-    res
-      .status(400)
-      .json({
-        error: { code: 'bad_request', message: err.issues[0]?.message ?? 'Invalid request.' },
-      });
+    res.status(400).json({
+      error: { code: 'bad_request', message: err.issues[0]?.message ?? 'Invalid request.' },
+    });
     return;
   }
   if (err instanceof MulterError) {
@@ -66,9 +64,7 @@ export function errorMiddleware(
     return;
   }
   logger.error({ err, path: req.path, method: req.method }, 'unhandled error');
-  res
-    .status(500)
-    .json({
-      error: { code: 'internal', message: 'Something went wrong on our side. Please try again.' },
-    });
+  res.status(500).json({
+    error: { code: 'internal', message: 'Something went wrong on our side. Please try again.' },
+  });
 }

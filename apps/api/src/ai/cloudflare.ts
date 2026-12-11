@@ -1,5 +1,5 @@
 import { OpenAiCompatChat } from './openaiCompat';
-import { CapacityError, ProviderError } from './types';
+import { CapacityError, ProviderError, withRetry } from './types';
 import type { ChatModel, Embedder, Reranker, Usage } from './types';
 
 interface Credentials {
@@ -12,10 +12,20 @@ interface Meta {
   neurons?: number;
 }
 
+/** Name the network failure (fetch hides it in `cause`), for logs. */
+export function describe(err: unknown): string {
+  const e = err as Error & { cause?: { code?: string; message?: string } };
+  return [e.name, e.cause?.code ?? e.cause?.message].filter(Boolean).join(': ');
+}
+
 const baseUrl = (c: Credentials) =>
   `https://api.cloudflare.com/client/v4/accounts/${c.accountId}/ai`;
 
-async function run<T>(c: Credentials, model: string, body: unknown): Promise<T> {
+function run<T>(c: Credentials, model: string, body: unknown): Promise<T> {
+  return withRetry(() => runOnce<T>(c, model, body));
+}
+
+async function runOnce<T>(c: Credentials, model: string, body: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${baseUrl(c)}/run/${model}`, {
@@ -25,7 +35,7 @@ async function run<T>(c: Credentials, model: string, body: unknown): Promise<T> 
       signal: AbortSignal.timeout(60_000),
     });
   } catch (err) {
-    throw new ProviderError(`${model}: request failed (${(err as Error).name})`, 503);
+    throw new ProviderError(`${model}: request failed (${describe(err)})`, 503);
   }
   const text = await res.text();
   if (res.status === 429 || (res.status < 500 && /\b4006\b|daily free allocation/i.test(text))) {
