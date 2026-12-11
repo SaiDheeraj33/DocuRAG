@@ -20,7 +20,7 @@ export function createApp(): Express {
   // One proxy hop in front of us (the web origin or the host's load balancer).
   app.set('trust proxy', 1);
 
-  app.use(helmet({ crossOriginResourcePolicy: { policy: 'same-site' } }));
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(
     pinoHttp({
       logger,
