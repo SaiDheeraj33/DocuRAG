@@ -22,3 +22,6 @@ Thumbs.db
 !.vscode/extensions.json
 playwright-report/
 test-results/
+
+# Deployment values (passwords, keys)
+*.env.local
