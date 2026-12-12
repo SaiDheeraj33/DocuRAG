@@ -212,10 +212,10 @@ function SourceList({
           <Calculator className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span>
             {unsupported.length === 1 ? 'The number' : 'The numbers'} {unsupported.join(', ')}{' '}
-            {unsupported.length === 1 ? 'does' : 'do'} not appear in the cited sources. The quotes
-            are real, but {unsupported.length === 1 ? 'this figure was' : 'these figures were'}{' '}
-            calculated or misread by the AI. Check before relying on{' '}
-            {unsupported.length === 1 ? 'it' : 'them'}.
+            {unsupported.length === 1 ? 'does' : 'do'} not appear in the cited sources, so the AI
+            calculated or inferred {unsupported.length === 1 ? 'it' : 'them'}. The quoted figures
+            are real: check {unsupported.length === 1 ? 'it' : 'them'} against them before relying
+            on {unsupported.length === 1 ? 'it' : 'them'}.
           </span>
         </p>
       )}
