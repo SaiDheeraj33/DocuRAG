@@ -325,6 +325,8 @@ export function DocumentPanel({
           </div>
         )}
 
+        {stats?.changes && <Changes changes={stats.changes} />}
+
         {overview && (
           <section aria-label="Overview" className="space-y-4">
             <div>
@@ -385,8 +387,6 @@ export function DocumentPanel({
             )}
           </section>
         )}
-
-        {stats?.changes && <Changes changes={stats.changes} />}
 
         {stats && (
           <section aria-label="How it was read">

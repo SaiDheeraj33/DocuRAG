@@ -69,6 +69,12 @@ test('upload, ask, check the source, replace with a new version, delete', async 
   await page.getByRole('button', { name: 'Replace the old version' }).click();
   await expect(page.getByText('Replaced · content removed')).toBeVisible();
   await expect(page.getByText('Version 2 · uploaded')).toBeVisible();
+  // The new version says what changed, in its own wording.
+  const changes = page.getByRole('region', { name: 'What changed' });
+  await expect(changes).toContainText('What changed since version 1');
+  await expect(changes).toContainText('ninety (90) days');
+  await expect(changes).not.toContainText('thirty');
+  await changes.screenshot({ path: 'test-results/version-changes.png' });
   await page.getByRole('button', { name: 'Close document details' }).click();
 
   // Answers now come from version 2 only.
@@ -93,6 +99,7 @@ test('upload, ask, check the source, replace with a new version, delete', async 
   await expect(
     page.getByText('Checked after deleting: no rows and no files from this document remain.'),
   ).toBeVisible();
+  await page.screenshot({ path: 'test-results/deletion-receipt.png' });
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(
     page.getByText('This answer was removed because a document it quoted has been deleted.'),
