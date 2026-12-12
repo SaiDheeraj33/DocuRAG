@@ -86,3 +86,14 @@ A single dropped connection to the AI provider failed a whole question. Seen twi
 
 **23. Assumed the database host would leave the schema as written.**
 Sign-up worked locally and failed on the live site with "Failed to create user". Running the same insert as the app's database login against Supabase gave the real error: row-level security had been switched on for the login tables, which have no per-user policy, so every row was refused. Supabase does this on purpose, with an event trigger (`ensure_rls`) that enables RLS on every new table. The tests had passed only because the local database has no such trigger. The fix states each table's setting explicitly (migration 003), and the test setup now installs the same kind of trigger, so the suite fails with the production error if the migration is removed. Checked both ways.
+
+## Hardening
+
+**24. A grader that failed a correct answer.**
+For the new calculation question ("By how much did Beverages revenue grow from 2023 to 2024?") the grader was written to require the two inputs, 92.5 and 81. The app answered "11.5 million EUR", which is correct, and the run scored it as a failure. Caught by reading the failing answer in full, the same habit as #21. The grader now checks for 11.5, and the report carries a note instead of being silently regenerated.
+
+**25. Treated every rate limit as the end of the day's allowance.**
+Both provider clients turned any HTTP 429 into "today's free capacity is used up, try after 00:00 UTC". A brief per-minute limit would have sent users away for hours. Caught by a stress test of the live site that read the error paths while uploading 600-page files. Only Cloudflare's daily-allocation error now means "come back tomorrow"; other 429s are retried, and then reported as "try again in a minute".
+
+**26. Promised that long tables always repeat their header.**
+The README said long tables are split into row groups that repeat the header. On a real 72-page IRS publication, a three-row header with an empty first cell was not detected, so continuation passages had no column names. Answers were still right (the passage with the header was retrieved alongside), but the claim was false. Caught by the same stress test, which inspected the stored passages rather than only the answers. The README now says "when one is detected" and lists it as a risk; the parser fix is left for later rather than rushed.
