@@ -255,7 +255,14 @@ describe('deletion: gone means gone', () => {
     expect(filesOnDisk(alice.id)).toBe(2);
 
     const del = await alice.agent.delete(`/api/documents/${docId}`).set('Origin', ORIGIN);
-    expect(del.status).toBe(204);
+    expect(del.status).toBe(200);
+    // The receipt counts what was removed and what a check afterwards still found.
+    expect(del.body).toMatchObject({
+      title: 'services-agreement',
+      removed: { versions: 1, files: 1, answersRedacted: 1 },
+      remaining: { rows: 0, files: 0 },
+    });
+    expect(del.body.removed.passages).toBeGreaterThan(0);
 
     await asSuperuser(async (db) => {
       for (const table of ['document_versions', 'chunks', 'overviews', 'jobs']) {

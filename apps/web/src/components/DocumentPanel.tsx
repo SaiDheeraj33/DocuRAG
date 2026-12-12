@@ -1,8 +1,9 @@
 'use client';
 
-import type { DocumentDetailDto, DocumentVersionDto } from '@docurag/shared';
+import type { DeletionReceiptDto, DocumentDetailDto, DocumentVersionDto } from '@docurag/shared';
 import {
   CircleAlert,
+  CircleCheck,
   FileUp,
   MessageSquareText,
   RotateCw,
@@ -43,6 +44,50 @@ function VersionRow({ v, current }: { v: DocumentVersionDto; current: boolean })
         <Badge tone="warn">Failed</Badge>
       ) : null}
     </li>
+  );
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** What was removed, and what a check after the delete still found (nothing). */
+function DeletionReceipt({ receipt }: { receipt: DeletionReceiptDto }) {
+  const { removed, remaining } = receipt;
+  const clean = remaining.rows === 0 && remaining.files === 0;
+  const items = [
+    `${plural(removed.files, 'encrypted file', 'encrypted files')} removed from storage`,
+    `${plural(removed.versions, 'version', 'versions')} and ${plural(removed.passages, 'searchable passage', 'searchable passages')} deleted`,
+    removed.overviews > 0 ? 'The overview card deleted' : null,
+    removed.answersRedacted > 0
+      ? `${plural(removed.answersRedacted, 'past answer', 'past answers')} that quoted it blanked in your chats`
+      : 'No past answers quoted it',
+  ].filter((x): x is string => Boolean(x));
+  return (
+    <div className="space-y-3">
+      <ul className="space-y-1.5">
+        {items.map((text) => (
+          <li key={text} className="flex items-start gap-2">
+            <CircleCheck className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden />
+            {text}
+          </li>
+        ))}
+      </ul>
+      {clean ? (
+        <p className="rounded-lg border border-ok-line bg-ok-soft px-3 py-2 text-[13px] text-ok">
+          Checked after deleting: no rows and no files from this document remain.
+        </p>
+      ) : (
+        <p className="rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-[13px] text-warn">
+          A check after deleting still found{' '}
+          {remaining.rows > 0 ? plural(remaining.rows, 'record', 'records') : ''}
+          {remaining.rows > 0 && remaining.files > 0 ? ' and ' : ''}
+          {remaining.files > 0 ? plural(remaining.files, 'file', 'files') : ''}. This has been
+          logged. Try deleting again, or contact support.
+        </p>
+      )}
+      <p className="text-[12px] text-subtle-fg">
+        Deleted {new Date(receipt.deletedAt).toLocaleString()}. This cannot be undone.
+      </p>
+    </div>
   );
 }
 
@@ -96,14 +141,16 @@ export function DocumentPanel({
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [receipt, setReceipt] = useState<DeletionReceiptDto | null>(null);
 
   async function remove() {
     if (!doc) return;
     setDeleting(true);
     try {
-      await api(`/api/documents/${documentId}`, { method: 'DELETE' });
-      setConfirming(false);
-      onDeleted(doc.title);
+      setReceipt(
+        await api<DeletionReceiptDto>(`/api/documents/${documentId}`, { method: 'DELETE' }),
+      );
+      setDeleting(false);
     } catch (err) {
       setActionError((err as ApiFailure).message);
       setDeleting(false);
@@ -323,8 +370,23 @@ export function DocumentPanel({
         </footer>
       )}
 
+      {receipt && (
+        <Modal
+          open
+          onClose={() => onDeleted(receipt.title)}
+          title={`“${receipt.title}” is deleted`}
+          footer={
+            <Button variant="primary" onClick={() => onDeleted(receipt.title)}>
+              Done
+            </Button>
+          }
+        >
+          <DeletionReceipt receipt={receipt} />
+        </Modal>
+      )}
+
       <Modal
-        open={confirming}
+        open={confirming && !receipt}
         onClose={() => !deleting && setConfirming(false)}
         title={`Delete “${doc?.title ?? ''}”?`}
         footer={

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type {
+  DeletionReceiptDto,
   DocumentDetailDto,
   DocumentDto,
   DocumentVersionDto,
@@ -356,17 +357,25 @@ documents.delete(
   handler(async (req, res) => {
     const id = uuidParam(req, 'id');
     const owner = userId(res);
-    const keys = await withUser(owner, async (db) => {
+    const deleted = await withUser(owner, async (db) => {
+      const doc = await db.query<{ title: string }>(
+        'select title from documents where id = $1 for update',
+        [id],
+      );
+      if (doc.rowCount !== 1) return null;
       const versions = await db.query<{ storage_key: string | null }>(
         'select storage_key from document_versions where document_id = $1',
         [id],
       );
-      const exists = await db.query('select 1 from documents where id = $1 for update', [id]);
-      if (exists.rowCount !== 1) return null;
+      const counts = await db.query<{ passages: number; overviews: number }>(
+        `select (select count(*)::int from chunks where document_id = $1) as passages,
+                (select count(*)::int from overviews where document_id = $1) as overviews`,
+        [id],
+      );
 
       // Past answers that quoted this document are blanked, not just unlinked:
       // their text and quotes came from it.
-      await db.query(
+      const redacted = await db.query(
         `update messages
          set content = '', segments = '[]'::jsonb, citations = '[]'::jsonb, meta = '{}'::jsonb,
              cited_document_ids = '{}', status = 'redacted', redacted_at = now()
@@ -379,14 +388,51 @@ documents.delete(
       );
       // Cascades to versions, passages, overviews and queued jobs.
       await db.query('delete from documents where id = $1', [id]);
-      return versions.rows.map((v) => v.storage_key).filter((k): k is string => Boolean(k));
+      return {
+        title: doc.rows[0]!.title,
+        keys: versions.rows.map((v) => v.storage_key).filter((k): k is string => Boolean(k)),
+        versions: versions.rowCount ?? 0,
+        passages: counts.rows[0]!.passages,
+        overviews: counts.rows[0]!.overviews,
+        answersRedacted: redacted.rowCount ?? 0,
+      };
     });
-    if (!keys) throw notFound('Document not found.');
+    if (!deleted) throw notFound('Document not found.');
     // The rows (and with them the file keys) are gone; now remove the encrypted blobs.
-    const results = await Promise.allSettled(keys.map((k) => fileStore.delete(k)));
+    const results = await Promise.allSettled(deleted.keys.map((k) => fileStore.delete(k)));
     for (const r of results)
       if (r.status === 'rejected') logger.error({ err: r.reason }, 'file not deleted');
-    res.status(204).end();
+
+    // Check, after the commit, that nothing is left: a new transaction and a
+    // storage lookup per file. The receipt reports what was found, not what
+    // was intended.
+    const rows = await withUser(owner, async (db) => {
+      const { rows: found } = await db.query<{ n: number }>(
+        `select (select count(*) from documents where id = $1)
+              + (select count(*) from document_versions where document_id = $1)
+              + (select count(*) from chunks where document_id = $1)
+              + (select count(*) from overviews where document_id = $1)
+              + (select count(*) from messages where $1 = any(cited_document_ids)) as n`,
+        [id],
+      );
+      return Number(found[0]!.n);
+    });
+    const left = await Promise.all(deleted.keys.map((k) => fileStore.exists(k).catch(() => true)));
+    const receipt: DeletionReceiptDto = {
+      title: deleted.title,
+      deletedAt: new Date().toISOString(),
+      removed: {
+        versions: deleted.versions,
+        passages: deleted.passages,
+        overviews: deleted.overviews,
+        files: deleted.keys.length,
+        answersRedacted: deleted.answersRedacted,
+      },
+      remaining: { rows, files: left.filter(Boolean).length },
+    };
+    if (receipt.remaining.rows > 0 || receipt.remaining.files > 0)
+      logger.error({ documentId: id, remaining: receipt.remaining }, 'delete left data behind');
+    res.json(receipt);
   }),
 );
 

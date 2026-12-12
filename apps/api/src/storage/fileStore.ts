@@ -1,8 +1,9 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -14,6 +15,8 @@ export interface FileStore {
   get(key: string): Promise<Buffer>;
   /** Deleting a key that does not exist is not an error. */
   delete(key: string): Promise<void>;
+  /** Used after a delete to confirm the blob is really gone. */
+  exists(key: string): Promise<boolean>;
 }
 
 class DiskStore implements FileStore {
@@ -38,6 +41,13 @@ class DiskStore implements FileStore {
 
   async delete(key: string): Promise<void> {
     await rm(this.resolve(key), { force: true });
+  }
+
+  async exists(key: string): Promise<boolean> {
+    return access(this.resolve(key)).then(
+      () => true,
+      () => false,
+    );
   }
 }
 
@@ -70,6 +80,17 @@ class S3Store implements FileStore {
 
   async delete(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+  }
+
+  async exists(key: string): Promise<boolean> {
+    try {
+      await this.client.send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }));
+      return true;
+    } catch (err) {
+      const status = (err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+      if (status === 404 || (err as Error).name === 'NotFound') return false;
+      throw err;
+    }
   }
 }
 

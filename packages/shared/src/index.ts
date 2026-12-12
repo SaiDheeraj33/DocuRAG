@@ -67,6 +67,25 @@ export interface DocumentDetailDto extends DocumentDto {
   overview: OverviewDto | null;
 }
 
+/**
+ * What a document delete removed, and proof it is gone: counted before the
+ * delete, then checked again after it committed, by a fresh query and a
+ * storage lookup for every file.
+ */
+export interface DeletionReceiptDto {
+  title: string;
+  deletedAt: string;
+  removed: {
+    versions: number;
+    passages: number;
+    overviews: number;
+    files: number;
+    answersRedacted: number;
+  };
+  /** Found after the delete. All zero unless something went wrong. */
+  remaining: { rows: number; files: number };
+}
+
 export interface UploadSuggestionDto {
   /** An existing document this upload looks like a new version of. */
   documentId: string;

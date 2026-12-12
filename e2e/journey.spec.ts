@@ -89,6 +89,11 @@ test('upload, ask, check the source, replace with a new version, delete', async 
     .click();
   await page.getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByRole('button', { name: 'Delete permanently' }).click();
+  // The receipt reports a check made after the delete, not just the intent.
+  await expect(
+    page.getByText('Checked after deleting: no rows and no files from this document remain.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Done' }).click();
   await expect(
     page.getByText('This answer was removed because a document it quoted has been deleted.'),
   ).toBeVisible();
