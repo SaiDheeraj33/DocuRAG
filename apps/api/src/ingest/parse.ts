@@ -31,7 +31,14 @@ export class ParseError extends Error {
 
 const SCANNED_PAGE_MAX_CHARS = 25;
 
-export async function parsePdf(data: Buffer, maxPages: number): Promise<ParsedDocument> {
+/** Called as pages are read, so a long PDF shows progress instead of a frozen bar. */
+export type OnPages = (done: number, total: number) => Promise<unknown> | void;
+
+export async function parsePdf(
+  data: Buffer,
+  maxPages: number,
+  onPages?: OnPages,
+): Promise<ParsedDocument> {
   let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
   try {
     pdf = await getDocumentProxy(new Uint8Array(data));
@@ -59,6 +66,7 @@ export async function parsePdf(data: Buffer, maxPages: number): Promise<ParsedDo
 
     const pages: { lines: Line[]; height: number; width: number; chars: number }[] = [];
     for (let n = 1; n <= pdf.numPages; n++) {
+      if (onPages && n > 1 && n % 25 === 1) await onPages(n - 1, pdf.numPages);
       const page = await pdf.getPage(n);
       const viewport = page.getViewport({ scale: 1 });
       const content = await page.getTextContent();
@@ -186,8 +194,9 @@ export async function parseDocument(
   data: Buffer,
   mime: string,
   maxPages: number,
+  onPages?: OnPages,
 ): Promise<ParsedDocument> {
-  if (mime === MIME.pdf) return parsePdf(data, maxPages);
+  if (mime === MIME.pdf) return parsePdf(data, maxPages, onPages);
   if (mime === MIME.docx) return parseDocx(data);
   return parsePlainText(data);
 }

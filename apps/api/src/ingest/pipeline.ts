@@ -57,7 +57,10 @@ export async function ingestVersion(ownerId: string, versionId: string): Promise
 
   await stage('Reading the file', 0.05);
   const data = decryptFile(await fileStore.get(version.storage_key), version.wrapped_key);
-  const parsed = await parseDocument(data, version.mime, env.MAX_PAGES);
+  // Reading runs from 5% to 30% of the bar; a 600-page PDF takes about a minute.
+  const parsed = await parseDocument(data, version.mime, env.MAX_PAGES, (done, total) =>
+    stage(`Reading page ${done} of ${total}`, 0.05 + 0.25 * (done / total)),
+  );
 
   await stage('Splitting into passages', 0.3);
   const chunks = chunkBlocks(parsed.blocks);
