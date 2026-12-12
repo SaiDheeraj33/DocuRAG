@@ -1,9 +1,15 @@
 'use client';
 
-import type { DeletionReceiptDto, DocumentDetailDto, DocumentVersionDto } from '@docurag/shared';
+import type {
+  DeletionReceiptDto,
+  DocumentDetailDto,
+  DocumentVersionDto,
+  VersionChanges,
+} from '@docurag/shared';
 import {
   CircleAlert,
   CircleCheck,
+  FileDiff,
   FileUp,
   MessageSquareText,
   RotateCw,
@@ -88,6 +94,87 @@ function DeletionReceipt({ receipt }: { receipt: DeletionReceiptDto }) {
         Deleted {new Date(receipt.deletedAt).toLocaleString()}. This cannot be undone.
       </p>
     </div>
+  );
+}
+
+/** A table row reads better as "Engineer · 850" than as markdown. */
+const plainRow = (line: string) =>
+  line
+    .replace(/^\s*\|\s*|\s*\|\s*$/g, '')
+    .replace(/\s*\|\s*/g, ' · ')
+    .trim();
+
+function Changes({ changes }: { changes: VersionChanges }) {
+  const { added, removed, changed, unchanged, fromVersion } = changes;
+  const nothing = added.length === 0 && removed.length === 0 && changed.length === 0;
+  const counts = [
+    changed.length > 0 && plural(changed.length, 'section changed', 'sections changed'),
+    added.length > 0 && `${added.length} added`,
+    removed.length > 0 && `${removed.length} removed`,
+    unchanged > 0 && `${unchanged} unchanged`,
+  ].filter(Boolean);
+  return (
+    <section aria-label="What changed">
+      <h3 className="mb-1.5 flex items-center gap-1.5 text-[13px] font-semibold">
+        <FileDiff className="size-4 text-primary" aria-hidden /> What changed since version{' '}
+        {fromVersion}
+      </h3>
+      {changes.newShare >= 0.7 && (
+        <p className="mb-2 flex items-start gap-2 rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-[13px] text-warn">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          {Math.round(changes.newShare * 100)}% of this version is not in version {fromVersion}. If
+          it is a different document rather than an update, upload it on its own so both stay
+          searchable.
+        </p>
+      )}
+      {nothing ? (
+        <p className="text-[13px] text-muted-fg">No differences in wording.</p>
+      ) : (
+        <>
+          <p className="text-[13px] text-muted-fg">{counts.join(' · ')}</p>
+          <ul className="mt-2 space-y-2.5">
+            {changed.map((c) => (
+              <li key={c.section} className="rounded-lg border border-line bg-bg px-3 py-2">
+                <p className="truncate text-[12.5px] font-medium">{c.section}</p>
+                <ul className="mt-1 space-y-1">
+                  {c.newText.map((t, i) => (
+                    <li
+                      key={i}
+                      className="border-l-2 border-ok-line pl-2 text-[12.5px] leading-5 text-fg"
+                    >
+                      {plainRow(t)}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-[12px] text-subtle-fg">
+                  {c.newCount > c.newText.length && `+${c.newCount - c.newText.length} more new · `}
+                  {c.removedCount > 0
+                    ? `${plural(c.removedCount, 'old sentence', 'old sentences')} removed`
+                    : 'Nothing removed'}
+                </p>
+              </li>
+            ))}
+          </ul>
+          {added.length > 0 && (
+            <div className="mt-2.5">
+              <Chips label="New sections" items={added} />
+            </div>
+          )}
+          {removed.length > 0 && (
+            <div className="mt-2.5">
+              <Chips label="Sections no longer in the document" items={removed} />
+            </div>
+          )}
+          {changes.truncated && (
+            <p className="mt-2 text-[12px] text-subtle-fg">Showing the first changes only.</p>
+          )}
+        </>
+      )}
+      <p className="mt-2 text-[12px] text-subtle-fg">
+        Shows this version’s wording. The old wording was deleted with version {fromVersion}, so it
+        cannot leak into answers.
+      </p>
+    </section>
   );
 }
 
@@ -298,6 +385,8 @@ export function DocumentPanel({
             )}
           </section>
         )}
+
+        {stats?.changes && <Changes changes={stats.changes} />}
 
         {stats && (
           <section aria-label="How it was read">

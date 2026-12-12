@@ -7,6 +7,7 @@ import { decryptFile } from '../storage/crypto';
 import { fileStore } from '../storage/fileStore';
 import { capacityAvailable, recordUsage } from '../usage';
 import { chunkBlocks, searchText } from './chunker';
+import { diffVersions } from './diff';
 import { looksLikeInjection } from '../rag/injection';
 import { generateOverview } from './overview';
 import { parseDocument, ParseError } from './parse';
@@ -134,6 +135,26 @@ export async function ingestVersion(ownerId: string, versionId: string): Promise
     scannedPages: parsed.scannedPages.length,
     aiInstructionPassages: chunks.filter((c) => looksLikeInjection(c.content)).length,
   };
+
+  // Compare with the version this one replaces, while its passages still exist.
+  const previous = await withUser(ownerId, (db) =>
+    db.query<{ version_no: number; section_path: string; content: string }>(
+      `select v.version_no, c.section_path, c.content
+       from documents d
+       join document_versions v on v.id = d.current_version_id
+       join chunks c on c.version_id = v.id
+       where d.id = $1 and v.version_no < $2
+       order by c.ord`,
+      [version.document_id, version.version_no],
+    ),
+  );
+  if (previous.rows.length > 0) {
+    stats.changes = diffVersions(
+      previous.rows.map((r) => ({ sectionPath: r.section_path, content: r.content })),
+      chunks,
+      previous.rows[0]!.version_no,
+    );
+  }
   const purgedKeys = await activate(ownerId, version, parsed.pageCount, stats);
   // Files of replaced versions go last, after the database no longer points at
   // them. A blob that survives a failed delete is unreadable: its key is gone.
@@ -179,8 +200,10 @@ async function activate(
       await db.query('delete from overviews where version_id = any($1)', [ids]);
       await db.query("delete from jobs where version_id = any($1) and status <> 'running'", [ids]);
       await db.query(
+        // stats.changes quotes this version's wording: it goes with the rest.
         `update document_versions
-         set status = 'purged', storage_key = null, wrapped_key = null, purged_at = now(), stage = null, error = null
+         set status = 'purged', storage_key = null, wrapped_key = null, purged_at = now(), stage = null, error = null,
+             stats = stats - 'changes'
          where id = any($1)`,
         [ids],
       );

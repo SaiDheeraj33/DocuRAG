@@ -18,6 +18,7 @@ import { issueToken, verifyToken } from '../src/auth/tokens';
 import { questionParts } from '../src/rag/answer';
 import { looksLikeInjection } from '../src/rag/injection';
 import { checkNumbers, digitsIn } from '../src/rag/numbers';
+import { diffVersions } from '../src/ingest/diff';
 import type { CitationDto, Segment } from '@docurag/shared';
 
 describe('quote verification', () => {
@@ -422,5 +423,61 @@ describe('numbers in answers must come from the cited passages', () => {
     ];
     checkNumbers(segments, citations, passages);
     expect(citations.map((c) => c.unsupportedNumbers)).toEqual([undefined, undefined]);
+  });
+});
+
+describe('what changed between versions', () => {
+  const v1 = [
+    {
+      sectionPath: '1. Fees',
+      content: 'The monthly fee is 4,000 euros. Invoices are due in 14 days.',
+    },
+    { sectionPath: '2. Termination', content: 'Either party may terminate on thirty days notice.' },
+    { sectionPath: '3. Audit', content: 'The customer may audit the supplier once a year.' },
+    {
+      sectionPath: '4. Rates',
+      content: '| Role | Day rate |\n| --- | --- |\n| Engineer | 800 |\n| Manager | 950 |',
+    },
+  ];
+
+  it('lists added, removed and reworded sections, ignoring renumbering', () => {
+    const v2 = [
+      {
+        sectionPath: '1. Fees',
+        content: 'The monthly fee is 4,000 euros. Invoices are due in 14 days.',
+      },
+      {
+        sectionPath: '2. Termination',
+        content: 'Either party may terminate on ninety days notice.',
+      },
+      {
+        sectionPath: '3. Rates',
+        content: '| Role | Day rate |\n| --- | --- |\n| Engineer | 850 |\n| Manager | 950 |',
+      },
+      { sectionPath: '4. Data protection', content: 'Personal data is processed in the EU only.' },
+    ];
+    const d = diffVersions(v1, v2, 1);
+    expect(d.added).toEqual(['4. Data protection']);
+    expect(d.removed).toEqual(['3. Audit']);
+    expect(d.unchanged).toBe(1);
+    expect(d.changed).toEqual([
+      {
+        section: '2. Termination',
+        newText: ['Either party may terminate on ninety days notice.'],
+        newCount: 1,
+        removedCount: 1,
+      },
+      { section: '3. Rates', newText: ['| Engineer | 850 |'], newCount: 1, removedCount: 1 },
+    ]);
+    // Only new wording is kept: nothing from the old version's changed lines.
+    expect(JSON.stringify(d)).not.toMatch(/thirty|800/);
+  });
+
+  it('reports a version that shares almost nothing with the previous one', () => {
+    const other = [
+      { sectionPath: 'Menu', content: 'Soup of the day costs nine euros with fresh bread.' },
+    ];
+    const d = diffVersions(v1, other, 1);
+    expect(d.newShare).toBe(1);
   });
 });

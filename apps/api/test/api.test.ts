@@ -208,6 +208,15 @@ describe('versions: answers never come from a replaced version', () => {
       [1, 'purged'],
     ]);
 
+    // The new version says what changed, in its own words only.
+    const changes = detail.body.current.stats.changes;
+    expect(changes).toMatchObject({ fromVersion: 1, added: [], removed: [] });
+    expect(changes.changed).toHaveLength(1);
+    expect(changes.changed[0].section).toMatch(/Termination/);
+    expect(changes.changed[0].newText[0]).toContain('ninety (90) days');
+    expect(changes.changed[0].removedCount).toBe(1);
+    expect(JSON.stringify(changes)).not.toContain('thirty');
+
     const after = await ask(alice, 'How many days written notice to terminate?');
     expect(after.message?.status).toBe('ok');
     expect(after.message?.content).toContain('ninety (90) days');
@@ -229,6 +238,25 @@ describe('versions: answers never come from a replaced version', () => {
       expect(text.rows[0].n).toBe(0);
     });
     expect(filesOnDisk(alice.id)).toBe(1);
+
+    // A third version purges the second, including the new wording its change list quoted.
+    await uploadText(
+      alice,
+      'services-agreement-v3.md',
+      CONTRACT_V2.replace('4,000', '4,500'),
+      docId,
+    );
+    await asSuperuser(async (db) => {
+      const { rows } = await db.query(
+        "select version_no, status, stats ? 'changes' as has_changes from document_versions where document_id = $1 order by version_no",
+        [docId],
+      );
+      expect(rows).toEqual([
+        { version_no: 1, status: 'purged', has_changes: false },
+        { version_no: 2, status: 'purged', has_changes: false },
+        { version_no: 3, status: 'ready', has_changes: true },
+      ]);
+    });
   });
 
   it('refuses an identical file instead of creating a duplicate', async () => {

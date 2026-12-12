@@ -20,6 +20,34 @@ export interface VersionStats {
   scannedPages?: number;
   /** Passages with text aimed at AI systems ("ignore previous instructions"). */
   aiInstructionPassages?: number;
+  /** What changed from the version this one replaced. Absent for a first upload. */
+  changes?: VersionChanges;
+}
+
+/**
+ * Differences from the previous version, by section. Holds this version's new
+ * wording only: the old version's text is purged, not kept as a "before".
+ */
+export interface VersionChanges {
+  fromVersion: number;
+  /** Section names new in this version. */
+  added: string[];
+  /** Section names that are no longer in the document. */
+  removed: string[];
+  /** Sections in both versions whose wording differs. */
+  changed: {
+    section: string;
+    /** Up to three new or reworded sentences or table rows, from this version. */
+    newText: string[];
+    newCount: number;
+    /** Sentences or rows of the old version that are gone. Counted, not kept. */
+    removedCount: number;
+  }[];
+  unchanged: number;
+  /** Share of this version's sentences not found anywhere in the previous one, 0 to 1. */
+  newShare: number;
+  /** True when the lists were cut short. */
+  truncated: boolean;
 }
 
 export interface DocumentVersionDto {
