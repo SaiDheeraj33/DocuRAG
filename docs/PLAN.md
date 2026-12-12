@@ -46,7 +46,7 @@ packages/rag    parsing, chunking, retrieval, answering, citation checking — p
 packages/shared zod schemas and types shared by web and api
 eval/           test documents, questions, eval runner, committed reports
 docs/           PLAN.md, AI-LOG.md (where the AI was wrong and how it was caught)
-CLAUDE.md       project rules for Claude Code
+CLAUDE.md       project rules for the AI coding assistant
 docker-compose.yml   one command for local: postgres+pgvector, api, web
 ```
 

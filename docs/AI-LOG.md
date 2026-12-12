@@ -1,6 +1,6 @@
 # Where the AI was wrong, and how it was caught
 
-This project was built with Claude Code. This file is the running record of its mistakes. Each entry says what it got wrong, how the mistake was found, and what changed.
+I used an AI coding assistant while building this project. This file is my running record of its mistakes. Each entry says what it got wrong, how the mistake was found, and what changed.
 
 The pattern across them: the mistakes were caught by checking against something real (a live API call, a real PDF, a test, a provider's own page), not by re-reading the code.
 
@@ -13,7 +13,7 @@ The first plan used a shared HNSW index, the usual default. Reading how pgvector
 An early hosting option paired a queue library that polls every few seconds with a database whose free tier depends on going idle. The polling would have kept the database awake all month and used up its compute allowance. Caught while working out the free-tier arithmetic.
 
 **3. Assumed a paid API key.**
-The first plan was built around Anthropic's API and its native citations. The owner had no key and could not buy credit. The replacement, checking every quote in our own code, turned out to be the stronger design: it works with any model and does not depend on trusting one provider's feature.
+The first plan was built around Anthropic's API and its native citations. I had no key and could not buy credit. The replacement, checking every quote in our own code, turned out to be the stronger design: it works with any model and does not depend on trusting one provider's feature.
 
 **4. Nearly recommended a free tier that trains on user data.**
 The obvious free option (Gemini's free tier) states on its pricing page that free-tier content is used to improve Google's products. That directly breaks "my documents are private". Caught by reading the provider's page instead of relying on memory.

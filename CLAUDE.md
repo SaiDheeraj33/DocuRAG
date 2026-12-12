@@ -1,4 +1,4 @@
-# DocuRAG — working rules for Claude Code
+# DocuRAG — working rules for the AI coding assistant
 
 Chat-with-your-documents app. Users sign up, upload documents, and ask questions that are answered only from their own documents, with quotes they can check. The full plan and reasoning are in `docs/PLAN.md`. Mistakes the AI made while building this, and how each was caught, are in `docs/AI-LOG.md`: add to it whenever you are wrong.
 
