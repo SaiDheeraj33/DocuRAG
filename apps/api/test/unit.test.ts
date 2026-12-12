@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chunkBlocks, MAX_CHARS } from '../src/ingest/chunker';
 import {
   alignRows,
@@ -19,6 +19,8 @@ import { questionParts } from '../src/rag/answer';
 import { looksLikeInjection } from '../src/rag/injection';
 import { checkNumbers, digitsIn } from '../src/rag/numbers';
 import { diffVersions } from '../src/ingest/diff';
+import { CloudflareEmbedder } from '../src/ai/cloudflare';
+import { CapacityError } from '../src/ai/types';
 import type { CitationDto, Segment } from '@docurag/shared';
 
 describe('quote verification', () => {
@@ -479,5 +481,37 @@ describe('what changed between versions', () => {
     ];
     const d = diffVersions(v1, other, 1);
     expect(d.newShare).toBe(1);
+  });
+});
+
+describe('provider limits', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const reply = (status: number, body: unknown) =>
+    new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+  const ok = reply(200, { success: true, result: { data: [[0.1, 0.2]], shape: [1, 2] } });
+  const embedder = new CloudflareEmbedder({ accountId: 'a', apiToken: 't' });
+
+  it('retries a short rate limit instead of reporting the day as used up', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(reply(429, { errors: [{ message: 'Too many requests' }] }))
+      .mockResolvedValueOnce(ok);
+    vi.stubGlobal('fetch', fetch);
+    const res = await embedder.embed(['hello']);
+    expect(res.vectors).toEqual([[0.1, 0.2]]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports the exhausted daily allowance without retrying', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(
+        reply(429, {
+          errors: [{ code: 4006, message: 'you have used up your daily free allocation' }],
+        }),
+      );
+    vi.stubGlobal('fetch', fetch);
+    await expect(embedder.embed(['hello'])).rejects.toBeInstanceOf(CapacityError);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });

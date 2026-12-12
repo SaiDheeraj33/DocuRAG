@@ -38,9 +38,12 @@ async function runOnce<T>(c: Credentials, model: string, body: unknown): Promise
     throw new ProviderError(`${model}: request failed (${describe(err)})`, 503);
   }
   const text = await res.text();
-  if (res.status === 429 || (res.status < 500 && /\b4006\b|daily free allocation/i.test(text))) {
+  if (res.status < 500 && /\b4006\b|daily free allocation/i.test(text)) {
     throw new CapacityError(`${model}: daily allowance reached`);
   }
+  // Any other 429 is a short rate limit: retried, and never reported to the
+  // user as the day's allowance being gone.
+  if (res.status === 429) throw new ProviderError(`${model}: rate limited`, 429);
   if (!res.ok)
     throw new ProviderError(`${model}: HTTP ${res.status} ${text.slice(0, 200)}`, res.status);
   const json = JSON.parse(text) as { success?: boolean; result: T; errors?: unknown };

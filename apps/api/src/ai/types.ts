@@ -79,9 +79,12 @@ export async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<
     try {
       return await fn();
     } catch (err) {
-      const transient = err instanceof ProviderError && err.status >= 500;
+      // 5xx and 429 (a short rate limit, not the daily allowance, which is a
+      // CapacityError) usually clear within seconds.
+      const transient = err instanceof ProviderError && (err.status >= 500 || err.status === 429);
       if (!transient || i >= attempts) throw err;
-      await new Promise((r) => setTimeout(r, 400 * 2 ** (i - 1)));
+      const base = err.status === 429 ? 1500 : 400;
+      await new Promise((r) => setTimeout(r, base * 2 ** (i - 1)));
     }
   }
 }

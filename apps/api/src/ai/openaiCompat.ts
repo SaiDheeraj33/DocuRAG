@@ -67,8 +67,6 @@ export class OpenAiCompatChat implements ChatModel {
     } catch (err) {
       throw new ProviderError(`${this.id}: request failed (${describe(err)})`, 503);
     }
-    if (res.status === 429)
-      throw new CapacityError(`${this.id}: rate limit or daily allowance reached`);
     if (!res.ok) {
       const body = await res.text().catch(() => '');
       // Cloudflare reports an exhausted free allowance with code 4006.
@@ -79,6 +77,7 @@ export class OpenAiCompatChat implements ChatModel {
       ) {
         throw new CapacityError(`${this.id}: daily allowance reached`);
       }
+      // Any other 429 is a short rate limit: retried, then the next model is tried.
       throw new ProviderError(`${this.id}: HTTP ${res.status} ${body.slice(0, 200)}`, res.status);
     }
     return res;

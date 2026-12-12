@@ -45,6 +45,8 @@ export const NOT_FOUND_TEXT =
   "I couldn't find this in your documents. I only answer from what your documents say, so I won't guess.";
 export const CAPACITY_TEXT =
   "Today's free AI capacity is used up, so I can't answer right now. Please try again after the daily reset.";
+export const UNAVAILABLE_TEXT =
+  'The AI service is busy or not responding right now, so I could not answer. Please try again in a minute.';
 
 const WHOLE_DOCUMENT_PASSAGES = 10;
 
@@ -469,9 +471,15 @@ export async function answerQuestion(input: AnswerInput): Promise<AnswerOutput> 
       meta: { ...meta, neurons, timings: { ...timings, total: Date.now() - started } },
     };
   } catch (err) {
-    if (err instanceof CapacityError || err instanceof ProviderError) {
+    if (err instanceof CapacityError) {
       logger.warn({ err: err.message }, 'answer declined: no AI capacity');
       return declined('capacity', CAPACITY_TEXT, [], { reason: err.name });
+    }
+    if (err instanceof ProviderError) {
+      // A rate limit or outage, not the daily allowance: say so, so users
+      // retry in a minute instead of waiting until tomorrow.
+      logger.warn({ err: err.message }, 'answer failed: AI service unavailable');
+      return declined('error', UNAVAILABLE_TEXT, [], { reason: err.name });
     }
     throw err;
   }
