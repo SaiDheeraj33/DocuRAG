@@ -53,6 +53,16 @@ describe('quote verification', () => {
     expect(verifyQuote('Revenue 4,200 5,100', table)).toBe(true);
     expect(verifyQuote('Revenue 4,300', table)).toBe(false);
   });
+  it('accepts a table row quoted with cells skipped, only within one row', () => {
+    const table =
+      '| Region | Store | Revenue | Margin |\n| --- | --- | --- | --- |\n| Region D235 | R-235-3 | 41.0 | 28.6 |\n| Region D236 | R-236-1 | 39.5 | 30.2 |';
+    expect(verifyQuote('Region D235 | R-235-3 | 28.6', table)).toBe(true);
+    // Cells from two different rows, out of order, a changed digit, or a partial cell.
+    expect(verifyQuote('Region D235 | R-235-3 | 30.2', table)).toBe(false);
+    expect(verifyQuote('Region D235 | 28.6 | R-235-3', table)).toBe(false);
+    expect(verifyQuote('Region D235 | R-235-3 | 28.7', table)).toBe(false);
+    expect(verifyQuote('Region D23 | R-235-3 | 28.6', table)).toBe(false);
+  });
 });
 
 describe('citation stream parser', () => {
@@ -503,13 +513,11 @@ describe('provider limits', () => {
   });
 
   it('reports the exhausted daily allowance without retrying', async () => {
-    const fetch = vi
-      .fn()
-      .mockResolvedValue(
-        reply(429, {
-          errors: [{ code: 4006, message: 'you have used up your daily free allocation' }],
-        }),
-      );
+    const fetch = vi.fn().mockResolvedValue(
+      reply(429, {
+        errors: [{ code: 4006, message: 'you have used up your daily free allocation' }],
+      }),
+    );
     vi.stubGlobal('fetch', fetch);
     await expect(embedder.embed(['hello'])).rejects.toBeInstanceOf(CapacityError);
     expect(fetch).toHaveBeenCalledTimes(1);

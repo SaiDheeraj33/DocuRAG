@@ -41,12 +41,41 @@ export function verifyQuote(quote: string, passage: string): boolean {
   // A couple of characters would match almost any passage; require real content.
   if (parts.reduce((n, p) => n + p.length, 0) < 6) return false;
   let from = 0;
+  let found = true;
   for (const part of parts) {
     const at = haystack.indexOf(part, from);
-    if (at < 0) return false;
+    if (at < 0) {
+      found = false;
+      break;
+    }
     from = at + part.length;
   }
-  return true;
+  return found || (quote.includes('|') && verifyRowQuote(quote, passage));
+}
+
+const cellsOf = (row: string) =>
+  row
+    .split('|')
+    .map((c) => squash(normalizeForMatch(c)))
+    .filter((c) => c.length > 0);
+
+/**
+ * Models quoting a table row often skip the cells they do not need:
+ * "Region D235 | R-235-3 | 28.6" from "| Region D235 | R-235-3 | 41.0 | 28.6 |".
+ * That is still a faithful quote if every cell is a whole cell of ONE row of
+ * the passage, in order. Cells from different rows, partial cells or a changed
+ * digit do not match.
+ */
+function verifyRowQuote(quote: string, passage: string): boolean {
+  const wanted = cellsOf(quote);
+  if (wanted.length < 2 || wanted.join('').length < 6) return false;
+  for (const line of passage.split('\n')) {
+    if (!line.includes('|')) continue;
+    let j = 0;
+    for (const cell of cellsOf(line)) if (j < wanted.length && cell === wanted[j]) j += 1;
+    if (j === wanted.length) return true;
+  }
+  return false;
 }
 
 export type Piece =
