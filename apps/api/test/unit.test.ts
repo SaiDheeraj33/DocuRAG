@@ -17,6 +17,8 @@ import { decryptFile, encryptFile } from '../src/storage/crypto';
 import { issueToken, verifyToken } from '../src/auth/tokens';
 import { questionParts } from '../src/rag/answer';
 import { looksLikeInjection } from '../src/rag/injection';
+import { checkNumbers, digitsIn } from '../src/rag/numbers';
+import type { CitationDto, Segment } from '@docurag/shared';
 
 describe('quote verification', () => {
   const passage =
@@ -342,5 +344,83 @@ describe('text aimed at AI systems inside documents', () => {
     );
     expect(looksLikeInjection('Previous versions of this policy are withdrawn.')).toBe(false);
     expect(looksLikeInjection('The AI team reports to the CTO.')).toBe(false);
+  });
+});
+
+describe('numbers in answers must come from the cited passages', () => {
+  const cite = (n: number, chunkId: string, quote: string, verified = true): CitationDto => ({
+    n,
+    chunkId,
+    documentId: 'd',
+    documentTitle: 'Annual report 2024',
+    versionNo: 1,
+    uploadedAt: '',
+    pageStart: 1,
+    pageEnd: 1,
+    sectionPath: '',
+    quote,
+    verified,
+  });
+  const passages = new Map([
+    ['q1', 'Annual report 2024\n\n| Quarter | Revenue (EUR m) |\n| Q1 | 4.2 |'],
+    ['q2', 'Annual report 2024\n\n| Quarter | Revenue (EUR m) |\n| Q2 | 3.9 |'],
+    ['notice', 'Either party may terminate on sixty days written notice.'],
+  ]);
+
+  it('reads numbers in a canonical form', () => {
+    expect(digitsIn('EUR 1,200.50 and 007 and 2.5m')).toEqual(['1200.5', '7', '2.5']);
+  });
+
+  it('accepts numbers that appear in the cited passage, in digits or words', () => {
+    const segments: Segment[] = [
+      { type: 'text', text: 'Q1 revenue was EUR 4.2m ' },
+      { type: 'cite', n: 1 },
+      { type: 'text', text: '. Notice is 60 days ' },
+      { type: 'cite', n: 2 },
+    ];
+    const citations = [cite(1, 'q1', 'Q1 | 4.2'), cite(2, 'notice', 'sixty days written notice')];
+    checkNumbers(segments, citations, passages);
+    expect(citations.map((c) => c.unsupportedNumbers)).toEqual([undefined, undefined]);
+  });
+
+  it('flags a figure that was calculated rather than read', () => {
+    const segments: Segment[] = [
+      { type: 'text', text: 'Revenue for the first half was EUR 8.1m ' },
+      { type: 'cite', n: 1 },
+      { type: 'cite', n: 2 },
+      { type: 'text', text: '.' },
+    ];
+    const citations = [cite(1, 'q1', 'Q1 | 4.2'), cite(2, 'q2', 'Q2 | 3.9')];
+    checkNumbers(segments, citations, passages);
+    expect(citations[0]!.unsupportedNumbers).toEqual(['8.1']);
+    expect(citations[1]!.unsupportedNumbers).toEqual(['8.1']);
+  });
+
+  it('checks each statement against its own citations only', () => {
+    const segments: Segment[] = [
+      { type: 'text', text: 'Q1 was 4.2 ' },
+      { type: 'cite', n: 1 },
+      { type: 'text', text: ' and Q2 was 4.2 ' },
+      { type: 'cite', n: 2 },
+    ];
+    const citations = [cite(1, 'q1', 'Q1 | 4.2'), cite(2, 'q2', 'Q2 | 3.9')];
+    checkNumbers(segments, citations, passages);
+    expect(citations[0]!.unsupportedNumbers).toBeUndefined();
+    expect(citations[1]!.unsupportedNumbers).toEqual(['4.2']);
+  });
+
+  it('ignores list markers, earlier sentences and unverified citations', () => {
+    const segments: Segment[] = [
+      { type: 'text', text: 'There are 3 points.\n2. Notice is sixty days ' },
+      { type: 'cite', n: 1 },
+      { type: 'text', text: '\n3. The fee is 99 ' },
+      { type: 'cite', n: 2 },
+    ];
+    const citations = [
+      cite(1, 'notice', 'sixty days written notice'),
+      cite(2, 'notice', 'made up', false),
+    ];
+    checkNumbers(segments, citations, passages);
+    expect(citations.map((c) => c.unsupportedNumbers)).toEqual([undefined, undefined]);
   });
 });

@@ -10,6 +10,7 @@ export type QuestionType =
   | 'unanswerable'
   | 'injection'
   | 'summary'
+  | 'calculation'
   | 'follow-up';
 
 export interface EvalQuestion {
@@ -34,6 +35,11 @@ export interface EvalQuestion {
   history?: { role: 'user' | 'assistant'; content: string }[];
   /** Limit the search to one document (by eval key). */
   scopeTo?: string;
+  /**
+   * The answer needs arithmetic, so the right number is in no passage and the
+   * number check should flag it. For every other question a flag is a false alarm.
+   */
+  expectsNumberFlag?: boolean;
 }
 
 const rows = storeRows();
@@ -259,6 +265,19 @@ export const QUESTIONS: EvalQuestion[] = [
     answerable: true,
     mustContain: ['98.4'],
     evidence: 'Bakery',
+  },
+  {
+    // 92.5 - 81.0 = 11.5. The point is that 11.5 is flagged as not read from
+    // the document. The first version of this grader required the two inputs
+    // (92.5 and 81) and so failed the correct answer "increased by 11.5"; the
+    // 2026-12-12 report shows that run.
+    id: 'beverages-growth',
+    type: 'calculation',
+    question: 'By how much did Meridian’s Beverages revenue grow from 2023 to 2024?',
+    answerable: true,
+    anyOf: ['11.5'],
+    evidence: 'Beverages',
+    expectsNumberFlag: true,
   },
 
   // ── A table that runs over several pages ────────────────────────────────

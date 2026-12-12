@@ -2,7 +2,15 @@
 
 import type { CitationDto, MessageDto, PassageDto, Segment } from '@docurag/shared';
 import { clsx } from 'clsx';
-import { BadgeCheck, CircleAlert, FileSearch, Hourglass, ShieldAlert, Trash2 } from 'lucide-react';
+import {
+  BadgeCheck,
+  Calculator,
+  CircleAlert,
+  FileSearch,
+  Hourglass,
+  ShieldAlert,
+  Trash2,
+} from 'lucide-react';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 
@@ -112,6 +120,13 @@ export function AnswerBody({
 
   const renderInline = (block: Block, isLast: boolean) => {
     const cited = block.inline.some((t) => t.type === 'cite');
+    const unsupported = [
+      ...new Set(
+        block.inline.flatMap((t) =>
+          t.type === 'cite' ? (byN.get(t.n)?.unsupportedNumbers ?? []) : [],
+        ),
+      ),
+    ];
     const length = block.inline.reduce((n, t) => n + (t.type === 'text' ? t.text.length : 0), 0);
     return (
       <>
@@ -127,6 +142,15 @@ export function AnswerBody({
             title="The model gave no source for this sentence. Treat it as unverified."
           >
             <CircleAlert className="size-3" aria-hidden /> no source
+          </span>
+        )}
+        {/* A number the cited passages do not contain was calculated or invented. */}
+        {!streaming && unsupported.length > 0 && (
+          <span
+            className="ml-1.5 inline-flex items-center gap-1 rounded-md bg-warn-soft px-1.5 py-0.5 align-[1px] text-[11px] font-medium text-warn"
+            title={`${unsupported.join(', ')} does not appear in the cited source. It may have been calculated or misread: check it against the source.`}
+          >
+            <Calculator className="size-3" aria-hidden /> {unsupported.join(', ')} not in source
           </span>
         )}
         {streaming && isLast && (
@@ -174,6 +198,7 @@ function SourceList({
 }) {
   if (citations.length === 0) return null;
   const verified = citations.filter((c) => c.verified).length;
+  const unsupported = [...new Set(citations.flatMap((c) => c.unsupportedNumbers ?? []))];
   return (
     <div className="mt-4 border-t border-line pt-3">
       <p className="mb-2 flex items-center gap-1.5 text-[12px] font-medium text-muted-fg">
@@ -182,6 +207,18 @@ function SourceList({
           ? `${verified} ${verified === 1 ? 'quote' : 'quotes'} checked against your documents`
           : `${verified} of ${citations.length} quotes could be checked against your documents`}
       </p>
+      {unsupported.length > 0 && (
+        <p className="mb-2 flex items-start gap-1.5 rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-[12.5px] text-warn">
+          <Calculator className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span>
+            {unsupported.length === 1 ? 'The number' : 'The numbers'} {unsupported.join(', ')}{' '}
+            {unsupported.length === 1 ? 'does' : 'do'} not appear in the cited sources. The quotes
+            are real, but {unsupported.length === 1 ? 'this figure was' : 'these figures were'}{' '}
+            calculated or misread by the AI. Check before relying on{' '}
+            {unsupported.length === 1 ? 'it' : 'them'}.
+          </span>
+        </p>
+      )}
       <ul className="space-y-1.5">
         {citations.map((c) => (
           <li key={c.n}>

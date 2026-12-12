@@ -107,6 +107,11 @@ export interface CitationDto {
   /** The model's quote. `verified` says whether our code found it in the passage. */
   quote: string;
   verified: boolean;
+  /**
+   * Numbers in the sentence this citation supports that appear in none of the
+   * passages it cites: calculated or invented, not read. Absent when all match.
+   */
+  unsupportedNumbers?: string[];
 }
 
 export type Segment = { type: 'text'; text: string } | { type: 'cite'; n: number };

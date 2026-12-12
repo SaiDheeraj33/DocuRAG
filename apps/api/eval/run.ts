@@ -98,6 +98,8 @@ interface Result {
   content?: string;
   citations?: number;
   verified?: number;
+  /** Numbers the answer states that no cited passage contains. */
+  flaggedNumbers?: string[];
   correct?: boolean;
   why?: string;
   ms?: number;
@@ -156,6 +158,7 @@ async function ask(q: EvalQuestion, docIds: Record<string, string>): Promise<Res
   result.content = answer.content;
   result.citations = answer.citations.length;
   result.verified = answer.citations.filter((c) => c.verified).length;
+  result.flaggedNumbers = [...new Set(answer.citations.flatMap((c) => c.unsupportedNumbers ?? []))];
   result.neurons = Number((answer.meta.neurons as number | undefined) ?? 0);
   Object.assign(result, grade(q, answer.status, answer.content));
   if (answer.meta.reason && !result.correct)
@@ -233,6 +236,11 @@ function report(
     lines.push(
       `- Citations verified against the source by code: ${pct(allVerified, allCitations)}`,
     );
+    const flagged = results.filter((r) => r.flaggedNumbers?.length);
+    const answeredOk = results.filter((r) => r.status === 'ok');
+    lines.push(
+      `- Answers with a number flagged as not in its cited source: ${flagged.length} of ${answeredOk.length} (expected on ${flagged.filter((r) => r.q.expectsNumberFlag).length} calculation ${flagged.filter((r) => r.q.expectsNumberFlag).length === 1 ? 'question' : 'questions'}; the rest are listed below)`,
+    );
     lines.push(
       `- Median time to a complete answer: ${(median(results.map((r) => r.ms ?? 0)) / 1000).toFixed(1)} s`,
     );
@@ -282,6 +290,21 @@ function report(
   }
   lines.push('');
   if (!retrievalOnly) {
+    const flagged = results.filter((r) => r.flaggedNumbers?.length);
+    if (flagged.length) {
+      lines.push('## Number flags in full');
+      lines.push('');
+      lines.push(
+        'Each answer below states a number that none of its cited passages contains. On a calculation question that is the check working; on any other it is either a false alarm or a wrong number.',
+      );
+      lines.push('');
+      for (const r of flagged) {
+        lines.push(
+          `- **${r.q.id}**${r.q.expectsNumberFlag ? ' (calculation)' : ''}: flagged ${r.flaggedNumbers!.join(', ')}. Answer: ${(r.content ?? '').replace(/\s+/g, ' ').slice(0, 400)}`,
+        );
+      }
+      lines.push('');
+    }
     const failed = results.filter((r) => !r.correct);
     if (failed.length) {
       lines.push('## Failures in full');

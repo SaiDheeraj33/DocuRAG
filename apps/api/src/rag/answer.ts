@@ -6,6 +6,7 @@ import { env } from '../env';
 import { logger } from '../logger';
 import { recordUsage } from '../usage';
 import { CitationStreamParser, verifyQuote } from './citations';
+import { checkNumbers } from './numbers';
 import type { Piece } from './citations';
 import { answerMessages, NOT_FOUND, rewriteMessages } from './prompt';
 import {
@@ -446,6 +447,14 @@ export async function answerQuestion(input: AnswerInput): Promise<AnswerOutput> 
           .replace(/[ \t]+([.,;:!?])/g, '$1');
       }
     }
+    // Every number in a cited sentence must appear in a passage it cites.
+    checkNumbers(
+      segments,
+      citations,
+      new Map(
+        numbered.map((p) => [p.chunkId, `${p.documentTitle}\n${p.sectionPath}\n${p.content}`]),
+      ),
+    );
     const content = segments
       .map((s) => (s.type === 'text' ? s.text : `[${s.n}]`))
       .join('')
