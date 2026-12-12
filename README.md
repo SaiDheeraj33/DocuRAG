@@ -131,11 +131,11 @@ Deploying to free hosting: [docs/DEPLOY.md](docs/DEPLOY.md). The live app runs o
 
 ## AI setup
 
-Built with Claude Code. The working rules it followed are in [CLAUDE.md](CLAUDE.md): ten rules that protect the product's promises (all content access goes through the user-scoped transaction, no document text in logs, no unverified citation shown as verified, and so on), plus conventions and commands. The plan it worked from is [docs/PLAN.md](docs/PLAN.md).
+Built with Claude Code. The working rules it followed are in [CLAUDE.md](CLAUDE.md): eleven rules that protect the product's promises (all content access goes through the user-scoped transaction, no document text in logs, no unverified citation shown as verified, and so on), plus conventions and commands. The plan it worked from is [docs/PLAN.md](docs/PLAN.md).
 
 **One place the AI was wrong, and how it was caught.** The design's main safeguard against wrong answers was a relevance gate: decline when the reranker's best score is below 0.2. It came from the plan, which I (with the AI) had written from how rerankers are usually described. The first evaluation run showed it would have refused 26% of answerable questions. A correct table row scored 0.007, because long table passages overflowed what the reranker reads. It would also have let "capital of Australia" through at 0.89. It was caught only because the evaluation printed every question's score next to whether its answer was in the passages. The fix had two parts: smaller table passages, and a gate that uses two signals. The verified-quote check now carries the weight.
 
-The full log of 22 mistakes and how each was caught is in [docs/AI-LOG.md](docs/AI-LOG.md). The pattern across them: they were found by checking against something real (a live API call, a real PDF, a test, a screenshot, a provider's own terms page), almost never by re-reading the code.
+The full log of 23 mistakes and how each was caught is in [docs/AI-LOG.md](docs/AI-LOG.md). The pattern across them: they were found by checking against something real (a live API call, a real PDF, a test, a screenshot, a provider's own terms page), almost never by re-reading the code.
 
 ## Repository
 
